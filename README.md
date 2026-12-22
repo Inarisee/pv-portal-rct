@@ -154,7 +154,7 @@ In the **RCT Power app** → settings → portal connection, enter the IP addres
 
 ### 6. Log in
 
-Open `http://<host>:8087/` and log in with serial number and PIN (the dashboard calls it "Passwort"). The inverter must have connected at least once. The first values appear right away; the logger then gradually loads history and the energy archive from the inverter.
+Open `http://<host>:8087/` and log in with serial number and PIN (the dashboard calls it "Password"). The inverter must have connected at least once. The first values appear right away; the logger then gradually loads history and the energy archive from the inverter.
 
 ## Updates
 
@@ -176,7 +176,7 @@ docker compose build --pull && docker compose up -d
 
 ## Settings
 
-All settings are environment variables, for example how long detailed data is kept (`DETAIL_DAYS`, default 500 days) or the backup time (`BACKUP_HOUR`). The full list is in [docs/operations.md](docs/operations.md#settings).
+All settings are environment variables, for example the time zone (`TZ`), how long detailed data is kept (`DETAIL_DAYS`, default 500 days) or the backup time (`BACKUP_HOUR`). The full list is in [docs/operations.md](docs/operations.md#settings).
 
 Put your changes in a file `docker-compose.override.yml` next to `docker-compose.yml`. Docker Compose reads it automatically, and git ignores it, so `git pull` never conflicts with your settings:
 
@@ -184,10 +184,11 @@ Put your changes in a file `docker-compose.override.yml` next to `docker-compose
 services:
   rct-logger:
     environment:
+      TZ: Europe/London     # time zone of the inverter, default Europe/Berlin
       DETAIL_DAYS: "730"
 ```
 
-Apply with `docker compose up -d`.
+Apply with `docker compose up -d`. Set `TZ` if you do not live in the Central European time zone: it must match the time zone of the inverter, otherwise days start at the wrong hour in the balance and statistics.
 
 ## Managing inverters and PINs
 

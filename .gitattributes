@@ -1,7 +1,7 @@
-# Zeilenenden: einheitlich LF (Linux), im Repository und im Arbeitsordner, auch unter Windows.
-# Ziel ist ein Linux-Container.
+# Line endings: always LF (Linux), in the repository and in the working folder, also on Windows.
+# The target is a Linux container.
 * text=auto eol=lf
 
-# Bilder: nie umwandeln
+# Images: never convert
 *.png binary
 *.ico binary

@@ -49,6 +49,7 @@ Environment variables under `environment:`. Set your own values in `docker-compo
 
 | Variable | Default | Meaning |
 |---|---|---|
+| `TZ` | `Europe/Berlin` | time zone of the inverter (IANA name, e.g. `Europe/London`); determines where days start in the statistics, how the inverter's local times in history and archive are read, and the backup time |
 | `MODE` | `server` | see [modes](#modes-mode) |
 | `UPSTREAM_HOST` / `UPSTREAM_PORT` | empty / 8899 | target in `proxy` mode |
 | `LOG_LEVEL` | `INFO` | verbosity of `data/rct.log` |
