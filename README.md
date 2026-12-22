@@ -6,6 +6,7 @@
 
 **Your own solar portal for RCT Power inverters: on your own network, no cloud.**
 
+[![Tests](https://github.com/Inarisee/pv-portal-rct/actions/workflows/test.yml/badge.svg)](https://github.com/Inarisee/pv-portal-rct/actions/workflows/test.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)

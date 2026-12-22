@@ -14,7 +14,7 @@ The best way to get the changes you need: **fork it** and develop it further you
 
 - **Read only:** the logger never writes to the inverter. Keep it that way unless you know exactly what you are doing.
 - **Gentle polling:** the inverter drops data under load; read [docs/polling.md](docs/polling.md) before changing what is polled and how often.
-- **Tests:** run `python tests/e2e_test.py`, and `python tests/web_test.py` for dashboard changes (needs Edge or Chrome/Chromium).
+- **Tests:** run `python tests/e2e_test.py`, and `python tests/web_test.py` for dashboard changes (needs Edge or Chrome/Chromium). GitHub Actions runs both, plus a Docker build and start, on every push and pull request.
 - **Line endings LF**, UTF-8.
 
 ## Issues and pull requests
