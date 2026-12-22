@@ -1,0 +1,12 @@
+# Laufzeitdaten (SQLite-DB, Protokolle, Freigabeliste mit PIN-Hashes) gehören nicht ins Repo
+data/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+# Local settings for docker compose (own overrides)
+.env
+docker-compose.override.yml
+# Python
+__pycache__/
+*.pyc
+tests/.work/

@@ -1,0 +1,715 @@
+{
+ "_info": "Polling profile of the logger in server mode. Reconstructed from a capture of the traffic with the portal rctgw.buildsys.cz (session 2, 2026-12-12). The subscription packages 0x07/0x08 are byte-identical to the portal's.",
+ "subscribe": {
+  "_info": "On connection setup: first all OIDs as 0x07 (meaning unknown), then all as 0x08 READ_PERIODICALLY. The inverter then sends them by itself.",
+  "oids": [
+   {
+    "oid": "7924ABD9",
+    "name": "inverter_sn"
+   },
+   {
+    "oid": "4BC0F974",
+    "name": "buf_v_control.power_reduction_max_solar"
+   },
+   {
+    "oid": "71E10B51",
+    "name": "g_sync.p_ac_lp[0]"
+   },
+   {
+    "oid": "6E1C5B78",
+    "name": "g_sync.p_ac_lp[1]"
+   },
+   {
+    "oid": "B9928C51",
+    "name": "g_sync.p_ac_lp[2]"
+   },
+   {
+    "oid": "24150B85",
+    "name": "g_sync.u_zk_sum_mov_avg"
+   },
+   {
+    "oid": "DB2D69AE",
+    "name": "g_sync.p_ac_sum_lp"
+   },
+   {
+    "oid": "BD95C46C",
+    "name": "battery_placeholder[0].ah_capacity"
+   },
+   {
+    "oid": "B57B59BD",
+    "name": "battery.ah_capacity"
+   },
+   {
+    "oid": "21961B58",
+    "name": "battery.current"
+   },
+   {
+    "oid": "0AFDD6CF",
+    "name": "acc_conv.i_acc_lp_fast"
+   },
+   {
+    "oid": "C0DF2978",
+    "name": "battery.cycles"
+   },
+   {
+    "oid": "4F735D10",
+    "name": "db.temp2"
+   },
+   {
+    "oid": "DF0A735C",
+    "name": "battery.maximum_discharge_current"
+   },
+   {
+    "oid": "1E5FCA70",
+    "name": "battery.maximum_charge_current"
+   },
+   {
+    "oid": "381B8BF9",
+    "name": "battery.soh"
+   },
+   {
+    "oid": "1781CD31",
+    "name": "battery_placeholder[0].soh"
+   },
+   {
+    "oid": "5570401B",
+    "name": "battery.stored_energy"
+   },
+   {
+    "oid": "A9033880",
+    "name": "battery.used_energy"
+   },
+   {
+    "oid": "65EED11B",
+    "name": "battery.voltage"
+   },
+   {
+    "oid": "C04A5F3A",
+    "name": "battery_placeholder[0].bms_software_version"
+   },
+   {
+    "oid": "9D785E8C",
+    "name": "battery.bms_software_version"
+   },
+   {
+    "oid": "EB7BCB93",
+    "name": "battery_placeholder[0].bms_sn"
+   },
+   {
+    "oid": "16A1F844",
+    "name": "battery.bms_sn"
+   },
+   {
+    "oid": "400F015B",
+    "name": "g_sync.p_acc_lp"
+   },
+   {
+    "oid": "959930BF",
+    "name": "battery.soc"
+   },
+   {
+    "oid": "902AFAFB",
+    "name": "battery.temperature"
+   },
+   {
+    "oid": "B298395D",
+    "name": "dc_conv.dc_conv_struct[0].u_sg_lp"
+   },
+   {
+    "oid": "5BB8075A",
+    "name": "dc_conv.dc_conv_struct[1].u_sg_lp"
+   },
+   {
+    "oid": "DB11855B",
+    "name": "dc_conv.dc_conv_struct[0].p_dc_lp"
+   },
+   {
+    "oid": "0CB5D21B",
+    "name": "dc_conv.dc_conv_struct[1].p_dc_lp"
+   },
+   {
+    "oid": "A59C8428",
+    "name": "energy.e_ext_total"
+   },
+   {
+    "oid": "0DE3D20D",
+    "name": "battery.status2"
+   },
+   {
+    "oid": "5C93093B",
+    "name": "battery_placeholder[0].status2"
+   },
+   {
+    "oid": "37F9D5CA",
+    "name": "fault[0].flt"
+   },
+   {
+    "oid": "234B4736",
+    "name": "fault[1].flt"
+   },
+   {
+    "oid": "3B7FCD47",
+    "name": "fault[2].flt"
+   },
+   {
+    "oid": "7F813D73",
+    "name": "fault[3].flt"
+   },
+   {
+    "oid": "F473BC5E",
+    "name": "buf_v_control.power_reduction_max_solar_grid"
+   },
+   {
+    "oid": "44D4C533",
+    "name": "energy.e_grid_feed_total"
+   },
+   {
+    "oid": "62FBE7DC",
+    "name": "energy.e_grid_load_total"
+   },
+   {
+    "oid": "1AC87AA0",
+    "name": "g_sync.p_ac_load_sum_lp"
+   },
+   {
+    "oid": "EFF4B537",
+    "name": "energy.e_load_total"
+   },
+   {
+    "oid": "89EE3EB5",
+    "name": "g_sync.i_dr_eff[0]"
+   },
+   {
+    "oid": "650C1ED7",
+    "name": "g_sync.i_dr_eff[1]"
+   },
+   {
+    "oid": "92BC682B",
+    "name": "g_sync.i_dr_eff[2]"
+   },
+   {
+    "oid": "CF053085",
+    "name": "g_sync.u_l_rms[0]"
+   },
+   {
+    "oid": "54B4684E",
+    "name": "g_sync.u_l_rms[1]"
+   },
+   {
+    "oid": "2545E22D",
+    "name": "g_sync.u_l_rms[2]"
+   },
+   {
+    "oid": "91617C58",
+    "name": "g_sync.p_ac_grid_sum_lp"
+   },
+   {
+    "oid": "1C4A665F",
+    "name": "grid_pll[0].f"
+   },
+   {
+    "oid": "FC724A9E",
+    "name": "energy.e_dc_total[0]"
+   },
+   {
+    "oid": "68EEFD3D",
+    "name": "energy.e_dc_total[1]"
+   },
+   {
+    "oid": "B1EF67CE",
+    "name": "energy.e_ac_total"
+   },
+   {
+    "oid": "FCA1CBB5",
+    "name": "battery_placeholder[0].voltage"
+   },
+   {
+    "oid": "E96F1844",
+    "name": "io_board.s0_external_power"
+   },
+   {
+    "oid": "BD55905F",
+    "name": "energy.e_ac_day"
+   },
+   {
+    "oid": "6388556C",
+    "name": "battery.stack_software_version[0]"
+   },
+   {
+    "oid": "A54C4685",
+    "name": "battery.stack_software_version[1]"
+   },
+   {
+    "oid": "C8BA1729",
+    "name": "battery.stack_software_version[2]"
+   },
+   {
+    "oid": "086C75B0",
+    "name": "battery.stack_software_version[3]"
+   },
+   {
+    "oid": "A40906BF",
+    "name": "battery.stack_software_version[4]"
+   },
+   {
+    "oid": "EEA3F59B",
+    "name": "battery.stack_software_version[5]"
+   },
+   {
+    "oid": "6974798A",
+    "name": "battery.stack_software_version[6]"
+   },
+   {
+    "oid": "2AE703F2",
+    "name": "energy.e_dc_day[0]"
+   },
+   {
+    "oid": "FBF3CE97",
+    "name": "energy.e_dc_day[1]"
+   },
+   {
+    "oid": "B9A026F9",
+    "name": "energy.e_ext_day"
+   },
+   {
+    "oid": "3C87C4F5",
+    "name": "energy.e_grid_feed_day"
+   },
+   {
+    "oid": "867DEF7D",
+    "name": "energy.e_grid_load_day"
+   },
+   {
+    "oid": "2F3C1D7D",
+    "name": "energy.e_load_day"
+   },
+   {
+    "oid": "3623D82A",
+    "name": "prim_sm.island_flag"
+   },
+   {
+    "oid": "36A9E9A6",
+    "name": "power_mng.use_grid_power_enable"
+   },
+   {
+    "oid": "701A0482",
+    "name": "dc_conv.dc_conv_struct[0].enabled"
+   },
+   {
+    "oid": "FED51BD2",
+    "name": "dc_conv.dc_conv_struct[1].enabled"
+   },
+   {
+    "oid": "4E3CB7F8",
+    "name": "phase_3_mode"
+   },
+   {
+    "oid": "8B4BE168",
+    "name": "battery_placeholder[0].soc"
+   },
+   {
+    "oid": "4E04DD55",
+    "name": "battery.soc_update_since"
+   },
+   {
+    "oid": "B403A7E6",
+    "name": "battery_placeholder[0].soc_update_since"
+   },
+   {
+    "oid": "D166D94D",
+    "name": "flash_rtc.time_stamp"
+   },
+   {
+    "oid": "E9BBF6E4",
+    "name": "power_mng.amp_hours_measured"
+   },
+   {
+    "oid": "7E987C94",
+    "name": null
+   },
+   {
+    "oid": "C937D38D",
+    "name": "battery_placeholder[0].stack_cycles[0]"
+   },
+   {
+    "oid": "F79D41D9",
+    "name": "db.temp1"
+   }
+  ]
+ },
+ "heartbeat": {
+  "_info": "Portal: READ inverter_sn every 5-7.7 s (median 5.47 s).",
+  "interval": 5.5,
+  "oids": [
+   {
+    "oid": "7924ABD9",
+    "name": "inverter_sn"
+   }
+  ]
+ },
+ "live": {
+  "_info": "Not from the portal (decided 2026-12-13, moderate): energy flow power values via READ in the heartbeat, but only if the inverter has not sent them by itself in the last max_age seconds (push every 4-9 s)",
+  "max_age": 4,
+  "oids": [
+   {
+    "oid": "DB11855B",
+    "name": "dc_conv.dc_conv_struct[0].p_dc_lp"
+   },
+   {
+    "oid": "0CB5D21B",
+    "name": "dc_conv.dc_conv_struct[1].p_dc_lp"
+   },
+   {
+    "oid": "91617C58",
+    "name": "g_sync.p_ac_grid_sum_lp"
+   },
+   {
+    "oid": "400F015B",
+    "name": "g_sync.p_acc_lp"
+   }
+  ]
+ },
+ "load": {
+  "_info": "Not from the portal (decided 2026-12-13): house consumption, which the inverter sends by itself only every 10-23 s, via READ every interval seconds, offset from the heartbeat (until 2026-12-13 in the 5.5 s heartbeat)",
+  "interval": 2.75,
+  "oids": [
+   {
+    "oid": "1AC87AA0",
+    "name": "g_sync.p_ac_load_sum_lp"
+   }
+  ]
+ },
+ "minute": {
+  "_info": "Portal: every 60 s net.slave_data plus one info value in rotation",
+  "interval": 60,
+  "oids": [
+   {
+    "oid": "C0A7074F",
+    "name": "net.slave_data"
+   },
+   {
+    "_info": "not from the portal: technical view, READ only",
+    "oid": "C24E85D0",
+    "name": "db.core_temp"
+   },
+   {
+    "oid": "03A39CA2",
+    "name": "g_sync.p_ac_load[0]"
+   },
+   {
+    "oid": "2788928C",
+    "name": "g_sync.p_ac_load[1]"
+   },
+   {
+    "oid": "F0B436DD",
+    "name": "g_sync.p_ac_load[2]"
+   }
+  ],
+  "rotate": [
+   {
+    "oid": "4BC0F974",
+    "name": "buf_v_control.power_reduction_max_solar"
+   },
+   {
+    "oid": "EBC62737",
+    "name": "android_description"
+   },
+   {
+    "oid": "68BC034D",
+    "name": "parameter_file"
+   },
+   {
+    "oid": "DDD1C2D0",
+    "name": "svnversion"
+   }
+  ]
+ },
+ "batch": {
+  "_info": "Portal: every ~300 s these OIDs via READ in one package. Logger: only used OIDs that are not fresh, in batches of chunk with pause s in between (as one package ~11 % were lost, measured 2026-12-13)",
+  "interval": 300,
+  "chunk": 8,
+  "pause": 0.5,
+  "oids": [
+   {
+    "oid": "0DE3D20D",
+    "name": "battery.status2"
+   },
+   {
+    "oid": "9D785E8C",
+    "name": "battery.bms_software_version"
+   },
+   {
+    "oid": "16A1F844",
+    "name": "battery.bms_sn"
+   },
+   {
+    "oid": "F79D41D9",
+    "name": "db.temp1"
+   },
+   {
+    "oid": "E9BBF6E4",
+    "name": "power_mng.amp_hours_measured"
+   },
+   {
+    "oid": "B57B59BD",
+    "name": "battery.ah_capacity"
+   },
+   {
+    "oid": "7E987C94",
+    "name": null
+   },
+   {
+    "oid": "D166D94D",
+    "name": "flash_rtc.time_stamp"
+   },
+   {
+    "oid": "36A9E9A6",
+    "name": "power_mng.use_grid_power_enable"
+   },
+   {
+    "oid": "3623D82A",
+    "name": "prim_sm.island_flag"
+   },
+   {
+    "oid": "4E04DD55",
+    "name": "battery.soc_update_since"
+   },
+   {
+    "oid": "B403A7E6",
+    "name": "battery_placeholder[0].soc_update_since"
+   },
+   {
+    "oid": "1E5FCA70",
+    "name": "battery.maximum_charge_current"
+   },
+   {
+    "oid": "DF0A735C",
+    "name": "battery.maximum_discharge_current"
+   },
+   {
+    "oid": "65EED11B",
+    "name": "battery.voltage"
+   },
+   {
+    "oid": "C04A5F3A",
+    "name": "battery_placeholder[0].bms_software_version"
+   },
+   {
+    "oid": "BD95C46C",
+    "name": "battery_placeholder[0].ah_capacity"
+   },
+   {
+    "oid": "FCA1CBB5",
+    "name": "battery_placeholder[0].voltage"
+   },
+   {
+    "oid": "8B4BE168",
+    "name": "battery_placeholder[0].soc"
+   },
+   {
+    "oid": "1781CD31",
+    "name": "battery_placeholder[0].soh"
+   },
+   {
+    "oid": "EB7BCB93",
+    "name": "battery_placeholder[0].bms_sn"
+   },
+   {
+    "oid": "C937D38D",
+    "name": "battery_placeholder[0].stack_cycles[0]"
+   },
+   {
+    "oid": "5C93093B",
+    "name": "battery_placeholder[0].status2"
+   },
+   {
+    "oid": "FC724A9E",
+    "name": "energy.e_dc_total[0]"
+   },
+   {
+    "oid": "68EEFD3D",
+    "name": "energy.e_dc_total[1]"
+   },
+   {
+    "oid": "44D4C533",
+    "name": "energy.e_grid_feed_total"
+   },
+   {
+    "oid": "A59C8428",
+    "name": "energy.e_ext_total"
+   },
+   {
+    "oid": "B1EF67CE",
+    "name": "energy.e_ac_total"
+   },
+   {
+    "oid": "EFF4B537",
+    "name": "energy.e_load_total"
+   },
+   {
+    "oid": "2AE703F2",
+    "name": "energy.e_dc_day[0]"
+   },
+   {
+    "oid": "FBF3CE97",
+    "name": "energy.e_dc_day[1]"
+   },
+   {
+    "oid": "3C87C4F5",
+    "name": "energy.e_grid_feed_day"
+   },
+   {
+    "oid": "867DEF7D",
+    "name": "energy.e_grid_load_day"
+   },
+   {
+    "oid": "B9A026F9",
+    "name": "energy.e_ext_day"
+   },
+   {
+    "oid": "2F3C1D7D",
+    "name": "energy.e_load_day"
+   },
+   {
+    "oid": "DB11855B",
+    "name": "dc_conv.dc_conv_struct[0].p_dc_lp"
+   },
+   {
+    "oid": "0CB5D21B",
+    "name": "dc_conv.dc_conv_struct[1].p_dc_lp"
+   },
+   {
+    "oid": "DB2D69AE",
+    "name": "g_sync.p_ac_sum_lp"
+   },
+   {
+    "oid": "400F015B",
+    "name": "g_sync.p_acc_lp"
+   },
+   {
+    "oid": "91617C58",
+    "name": "g_sync.p_ac_grid_sum_lp"
+   },
+   {
+    "oid": "E96F1844",
+    "name": "io_board.s0_external_power"
+   },
+   {
+    "oid": "1AC87AA0",
+    "name": "g_sync.p_ac_load_sum_lp"
+   },
+   {
+    "oid": "7924ABD9",
+    "name": "inverter_sn"
+   },
+   {
+    "oid": "DDD1C2D0",
+    "name": "svnversion"
+   },
+   {
+    "oid": "C0A7074F",
+    "name": "net.slave_data"
+   },
+   {
+    "oid": "4BC0F974",
+    "name": "buf_v_control.power_reduction_max_solar"
+   }
+  ],
+  "extra": {
+   "_info": "NOT observed from the portal in this cycle (only in session 1): monthly/yearly counters and calibration for the dashboard, in the same 300 s package; plus the battery total counters (subscribed, here as a fallback in case the inverter does not send them by itself)",
+   "oids": [
+    {
+     "oid": "5570401B",
+     "name": "battery.stored_energy"
+    },
+    {
+     "oid": "A9033880",
+     "name": "battery.used_energy"
+    },
+    {
+     "oid": "81AE960B",
+     "name": "energy.e_dc_month[0]"
+    },
+    {
+     "oid": "7AB9B045",
+     "name": "energy.e_dc_month[1]"
+    },
+    {
+     "oid": "AF64D0FE",
+     "name": "energy.e_dc_year[0]"
+    },
+    {
+     "oid": "BD55D796",
+     "name": "energy.e_dc_year[1]"
+    },
+    {
+     "oid": "F0BE6429",
+     "name": "energy.e_load_month"
+    },
+    {
+     "oid": "C7D3B479",
+     "name": "energy.e_load_year"
+    },
+    {
+     "oid": "65B624AB",
+     "name": "energy.e_grid_feed_month"
+    },
+    {
+     "oid": "26EFFC2F",
+     "name": "energy.e_grid_feed_year"
+    },
+    {
+     "oid": "126ABC86",
+     "name": "energy.e_grid_load_month"
+    },
+    {
+     "oid": "DE17F021",
+     "name": "energy.e_grid_load_year"
+    },
+    {
+     "oid": "62FBE7DC",
+     "name": "energy.e_grid_load_total"
+    },
+    {
+     "oid": "B6623608",
+     "name": "power_mng.bat_next_calib_date"
+    },
+    {
+     "oid": "93C0C2E2",
+     "name": "power_mng.bat_calib_reqularity"
+    }
+   ]
+  }
+ },
+ "history": {
+  "_info": "Portal: every ~90 s WRITE of a timestamp (Unix time + 12 h) to these logger OIDs = query; the inverter responds with LONG_RESPONSE: 8 x 5-minute means. Only logger.*_log_ts may be written. The logger requests the 5-minute history with inverter local time + 60 s (history_query_ts in rct_inverter.py; UTC + 12 h returns nothing from 1 p.m. CET); ts_offset now only applies to the energy archive. Deviation from the portal (docs/polling.md): hourly instead of every 90 s, per OID one by one and backwards to the stored state. Only the values of the balance (PV A/B, battery, grid, SoC); the portal also requested house, inverter AC and external (eload, eac, eext), which the dashboard does not use.",
+  "interval": 3600,
+  "ts_offset": 43200,
+  "oids": [
+   {
+    "oid": "50B441C1",
+    "name": "logger.minutes_ea_log_ts"
+   },
+   {
+    "oid": "1D49380A",
+    "name": "logger.minutes_eb_log_ts"
+   },
+   {
+    "oid": "CBDAD315",
+    "name": "logger.minutes_ebat_log_ts"
+   },
+   {
+    "oid": "A60082A9",
+    "name": "logger.minutes_egrid_feed_log_ts"
+   },
+   {
+    "oid": "9247DB99",
+    "name": "logger.minutes_egrid_load_log_ts"
+   },
+   {
+    "oid": "5293B668",
+    "name": "logger.minutes_soc_log_ts"
+   }
+  ]
+ }
+}

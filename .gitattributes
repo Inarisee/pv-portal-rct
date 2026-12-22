@@ -1,0 +1,7 @@
+# Zeilenenden: einheitlich LF (Linux), im Repository und im Arbeitsordner, auch unter Windows.
+# Ziel ist ein Linux-Container.
+* text=auto eol=lf
+
+# Bilder: nie umwandeln
+*.png binary
+*.ico binary

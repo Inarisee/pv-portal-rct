@@ -1,0 +1,31 @@
+name: Compatibility report
+description: Tell others which inverter model and firmware PV Portal works with (or not)
+labels: [compatibility]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! PV Portal is maintained in spare time, so problems may not get fixed soon. Feel free to fork the project and adapt it yourself.
+        Please remove serial numbers, PINs, PIN hashes and IP addresses from everything you post.
+  - type: input
+    id: model
+    attributes:
+      label: Inverter model and firmware
+      placeholder: e.g. Power Storage DC 10, firmware 2.3.5689
+    validations:
+      required: true
+  - type: dropdown
+    id: works
+    attributes:
+      label: Does it work?
+      options:
+        - "Yes"
+        - Partly
+        - "No"
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: what works, what doesn't, anything others should know (anonymised log lines welcome)

@@ -1,0 +1,36 @@
+services:
+  rct-logger:
+    build: .
+    image: rct-logger:latest
+    container_name: rct-logger
+    restart: unless-stopped       # also restarts after the auto-reload exit
+    # Docker bridge instead of host network: a compromised container cannot reach services on the host that only
+    # listen on 127.0.0.1, and cannot open ports of its own on the host. Price: Docker may replace the sender
+    # address with the gateway of the project network (e.g. 172.18.0.1), which then appears in the security log
+    # and in sessions instead of the real IP. Behind router NAT or a reverse proxy it would not be the sender's
+    # address anyway. Host firewall: allow TCP 8899 and 8087 from your trusted network only.
+    ports:
+      - "8899:8899"               # inverter
+      - "8087:8087"               # dashboard
+    environment:
+      # server = the logger polls the inverter itself (subscription, heartbeat, history), without the RCT portal.
+      # Development only: MODE: proxy + UPSTREAM_HOST/UPSTREAM_PORT (forwards to the portal and evaluates responses).
+      MODE: server
+      WEB_PORT: "8087"
+      LOG_LEVEL: INFO
+      AUTO_RELOAD: "1"            # 1 = exit cleanly on changed app/*.py -> Docker restarts the container
+      TZ: Europe/Berlin           # time zone of the inverter
+    volumes:
+      - ./app:/app:ro             # code (updates: replace files, no rebuild needed)
+      - ./data:/data
+    # Hardening: read-only container filesystem (only /data and /tmp are written), no capabilities except
+    # DAC_OVERRIDE (lets the process write to data/ whoever owns it on the host), no privilege escalation.
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    cap_add:
+      - DAC_OVERRIDE
+    security_opt:
+      - no-new-privileges:true
