@@ -1,5 +1,5 @@
 {
- "_info": "Polling profile of the logger in server mode. Reconstructed from a capture of the traffic with the portal rctgw.buildsys.cz (session 2, 2026-12-12). The subscription packages 0x07/0x08 are byte-identical to the portal's.",
+ "_info": "Polling profile of the logger in server mode. Reconstructed from a capture of the traffic with the portal rctgw.buildsys.cz (session 2, 2026-12-12).",
  "subscribe": {
   "_info": "On connection setup: first all OIDs as 0x07 (meaning unknown), then all as 0x08 READ_PERIODICALLY. The inverter then sends them by itself.",
   "oids": [
