@@ -126,7 +126,7 @@ Login required; the serial number always comes from the cookie.
 | `/api/archive` | monthly and yearly values from the inverter archive |
 | `/api/battery` | battery ageing: state of health (SoH) and cycles per day |
 | `/api/battery/usage` | battery usage per week: usage 0..1, mean low/peak, valid days, calibration days, delivered kWh, plus per day Mon–Sun usage, kWh of the phase and kind (`ok`, `teil` = partial, `kal` = calibration, `offen` = open) |
-| `/api/export` | ZIP with `Jahre.csv`, `Monate.csv`, `Tage.csv` |
+| `/api/export` | ZIP with `Years.csv`, `Months.csv`, `Days.csv` |
 | `POST /api/login`, `POST /api/logout`, `POST /api/pin` | log in (also an additional account), log out (one or all), change PIN |
 | `POST /api/switch` | switch to another logged-in inverter |
 

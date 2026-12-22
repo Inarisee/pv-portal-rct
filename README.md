@@ -47,7 +47,7 @@ Then open `http://<host>:8087/`. Each step is explained under [Installation with
   <img src="docs/images/balance.jpg" width="260" alt="Daily balance chart with battery state of charge">
   <img src="docs/images/statistics.jpg" width="260" alt="Yearly statistics with previous-year comparison">
 </p>
-<p align="center"><sub>Energy flow · daily balance · statistics (dashboard in German; it follows the browser language)</sub></p>
+<p align="center"><sub>Energy flow · daily balance · statistics (screenshots in German; the dashboard is in English or German, following the browser language)</sub></p>
 
 ## Features
 
@@ -59,11 +59,10 @@ Then open `http://<host>:8087/`. Each step is explained under [Installation with
 | 📈 **Balance** | Daily chart from one-minute values that keeps updating during the day |
 | 📊 **Statistics** | Day, week, month, year and all years, with previous-year comparison and self-sufficiency; one click takes you from any bar down to the daily balance |
 | 🔋 **Battery** | Battery ageing (state of health and cycles) and weekly usage: is the battery used well, too large or too small? |
-| 🛠️ **Technical** | Inverter fault status, warning icon on a fault |
+| 🛠️ **System** | Inverter fault status, warning icon on a fault |
 | 📥 **Export** | Yearly, monthly and daily values as CSV for Excel |
 | 📱 **Installable** | Installable as an app on phone or PC, light and dark theme |
-
-The dashboard UI is in German.
+| 🌐 **Two languages** | English or German, following the browser language (`?lang=en` or `?lang=de` to choose) |
 
 ### Behind the scenes
 
@@ -195,7 +194,7 @@ The approval list `data/allowed_serials.txt` decides which inverters may send da
 
 | Task | How |
 |---|---|
-| Change your own PIN | "Passwort ändern" in the dashboard |
+| Change your own PIN | "Change password" in the dashboard (gear menu) |
 | Forgotten PIN | create a new hash and put it in the list; it also replaces a PIN set in the dashboard |
 | Inverter without login | line with the serial number only: it may send data, but nobody can log in |
 | Remove an inverter | delete the line; its logins become invalid immediately |

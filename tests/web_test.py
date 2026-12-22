@@ -1,12 +1,15 @@
 """
-Test of the charts (app/web/) in a real headless browser (Edge or Chrome), without a server and without the logger.
+Test of the charts (app/web/) in a real headless browser (Edge, Chrome or Chromium), without a server and without the logger.
 
   python tests/web_test.py            # after changes to app/web/; exit code 0 = all OK
 
-The checks are in tests/web_test.html. Own port and own browser profile: may run alongside e2e_test.py.
+The checks are in tests/web_test.html and run twice, with the English and the German dashboard (?lang=en, ?lang=de).
+Before that, a static check: every t('...') key in app/web/*.js has a German entry in rct-i18n.js.
+Own port and own browser profile: may run alongside e2e_test.py.
 """
 import http.server
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -15,9 +18,13 @@ import threading
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(HERE, "..", "app", "web")
-TIMEOUT = 45  # s for starting the browser and all checks
+TIMEOUT = 45  # s per language for starting the browser and all checks
+LANGUAGES = ("en", "de")
 CANDIDATES = [os.path.join(os.environ.get(base, ""), *path) for base in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA")
               for path in (("Microsoft", "Edge", "Application", "msedge.exe"), ("Google", "Chrome", "Application", "chrome.exe"))]
+LINUX = ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge")
+# a quoted JS string literal ('...' or "...") with escapes; group 2 is the content
+STRING = r"""(['"])((?:(?!\1)[^\\]|\\.)*)\1"""
 result, done = [], threading.Event()
 
 
@@ -49,24 +56,47 @@ class Handler(http.server.BaseHTTPRequestHandler):
         pass
 
 
-def main():
-    sys.stdout.reconfigure(encoding="utf-8")
-    browser = next((p for p in CANDIDATES if os.path.isfile(p)), None) or next(
-        filter(None, map(shutil.which, ("google-chrome", "chromium", "microsoft-edge"))), None)
-    if not browser:
-        sys.exit("ABORT: neither Edge nor Chrome found, charts not checked.")
+def missing_translations():
+    """t('...') keys in app/web/*.js without a German entry in DE of rct-i18n.js, and keys that are no plain literal."""
+    i18n = open(os.path.join(WEB, "rct-i18n.js"), encoding="utf-8").read()
+    start = i18n.index("const DE={")
+    known = {m[1] for m in re.findall(STRING + r"\s*:", i18n[start:i18n.index("\n};", start)])}
+    used, bad = set(), []
+    for name in sorted(os.listdir(WEB)):
+        if name.endswith(".js") and name != "rct-i18n.js":
+            code = open(os.path.join(WEB, name), encoding="utf-8").read()
+            used |= {m[1] for m in re.findall(r"\bt\(\s*" + STRING + r"\s*[,)]", code)}
+            bad += [f"{name}: t({m.group(0)[2:40]}...)" for m in re.finditer(r"\bt\(\s*(?!['\")])\S", code)]
+    return sorted(used - known), bad
+
+
+def run(browser, lang):
+    result.clear()
+    done.clear()
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
         process = subprocess.Popen([browser, "--headless", "--disable-gpu", "--no-first-run", "--remote-debugging-port=0",
-                                    f"--user-data-dir={profile}", f"http://127.0.0.1:{server.server_port}/"],
+                                    f"--user-data-dir={profile}", f"http://127.0.0.1:{server.server_port}/?lang={lang}"],
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         done.wait(TIMEOUT)
         process.terminate()
         process.wait(10)
-    text = result[0] if result else f"FAIL no response from the browser after {TIMEOUT} s"
+    server.shutdown()
+    return result[0] if result else f"FAIL [{lang}] no response from the browser after {TIMEOUT} s"
+
+
+def main():
+    sys.stdout.reconfigure(encoding="utf-8")
+    missing, bad = missing_translations()
+    problems = [f"FAIL no German translation for t({key!r})" for key in missing] + \
+               [f"FAIL key is not a plain string literal: {x}" for x in bad]
+    browser = next((p for p in CANDIDATES if os.path.isfile(p)), None) or next(filter(None, map(shutil.which, LINUX)), None)
+    if not browser:
+        sys.exit("ABORT: neither Edge nor Chrome/Chromium found, charts not checked.")
+    text = "\n".join(problems + [run(browser, lang) for lang in LANGUAGES])
     print(text)
-    ok = bool(result) and "FAIL" not in text
+    ok = "FAIL" not in text
     print("RESULT:", "all OK" if ok else "FAILED")
     return 0 if ok else 1
 

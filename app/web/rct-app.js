@@ -1,52 +1,54 @@
 /*
- * rct-app.js · Einstieg des Dashboards: Anmeldung, Ansichten, Datenquelle der Karten.
- * Alle Daten kommen aus der JSON-API des Loggers (rct_web.py).
- * Anmeldung mit der WR-Seriennummer (Cookie); der Server liefert nur Daten dieses WR, ohne ?serial=.
- *   POST /api/login {serial, pin}, /api/me           Anmeldung bzw. weiteres Konto; aktiver WR + accounts (401 = nicht angemeldet)
- *   POST /api/switch {serial}                         anderes angemeldetes Konto aktiv schalten
- *   POST /api/logout {serial} oder {all: true}        ein Konto oder alle abmelden
- *   POST /api/pin {serial, old, new}                          eigene PIN ändern (neues Cookie, andere Anmeldungen ungültig)
- *   /api/latest                      {zähler: {value, unit, ts}} – Live-Werte und Zählerstände
- *   /api/energy/daily?from=&to=      {gesamtzähler: [{start, change (kWh), partial}]}
- *   /api/series?keys=…&from=&to=     {wert: [[ms, wert], ...]} – Minutenwerte für die Bilanz
- *   /api/series/days?from=&to=       [„JJJJ-MM-TT“, ...] – Tage mit Verlauf (Sprung von der Statistik in die Bilanz)
- *   /api/archive                     Monats-/Jahreswerte aus dem WR-Archiv (Format der Statistik-Karte)
- *   /api/battery                     [[„JJJJ-MM-TT“, SoH 0..1, Ladezyklen], ...] – Batteriealterung (Technik)
- *   /api/battery/usage               [[Montag, Nutzung 0..1, Ø Tief, Ø Hoch, Tage, Kalibriertage, geliefert kWh, [[Nutzung, kWh der Phase, Art] × Mo..So]], ...] – Speichernutzung (Technik)
- *   /api/export                      ZIP mit Jahre.csv, Monate.csv, Tage.csv (Zahnrad → Daten herunterladen)
+ * rct-app.js · Entry point of the dashboard: login, views, data source of the cards.
+ * All data comes from the JSON API of the logger (rct_web.py).
+ * Login with the inverter serial number (cookie); the server only returns data of this inverter, without ?serial=.
+ *   POST /api/login {serial, pin}, /api/me           login or additional account; active inverter + accounts (401 = not logged in)
+ *   POST /api/switch {serial}                         make another logged-in account active
+ *   POST /api/logout {serial} or {all: true}          log out one account or all
+ *   POST /api/pin {serial, old, new}                  change the own PIN (new cookie, other logins invalid)
+ *   /api/latest                      {counter: {value, unit, ts}} – live values and counter readings
+ *   /api/energy/daily?from=&to=      {total counter: [{start, change (kWh), partial}]}
+ *   /api/series?keys=…&from=&to=     {value: [[ms, value], ...]} – minute values for the balance
+ *   /api/series/days?from=&to=       ["YYYY-MM-DD", ...] – days with history (jump from the statistics into the balance)
+ *   /api/archive                     monthly/yearly values from the inverter archive (format of the statistics card)
+ *   /api/battery                     [["YYYY-MM-DD", SoH 0..1, charge cycles], ...] – battery ageing (system view)
+ *   /api/battery/usage               [[Monday, usage 0..1, Ø low, Ø high, days, calibration days, delivered kWh, [[usage, kWh of the phase, kind] × Mon..Sun]], ...] – battery usage (system view)
+ *   /api/export                      ZIP with Years.csv, Months.csv, Days.csv (always English; gear → download data)
+ * Views by URL hash: #fluss (energy flow), #bilanz (balance), #statistik (statistics), #technik (system). The German
+ * names are kept as stable identifiers for existing bookmarks.
  */
 const v=new URL(import.meta.url).search,load=f=>import(new URL(f+v,import.meta.url));
-const [{rctTiles,RCT_TILE_CSS,RCT_COLORS,RCT_PANEL,rctDayKey,rctPower,rctUsageHeatmap}]=await Promise.all([load('./rct-shared.js'),load('./rct-energy-compare.js'),load('./rct-flow.js'),load('./rct-history.js')]);
+const [{rctTiles,RCT_TILE_CSS,RCT_COLORS,RCT_PANEL,rctDayKey,rctPower,rctUsageHeatmap,t,tServer,translatePage,LANG,LOCALE}]=await Promise.all([load('./rct-shared.js'),load('./rct-energy-compare.js'),load('./rct-flow.js'),load('./rct-history.js')]);
 
-const LIVE_REFRESH_MS=1000;  // Live-Werte: aus dem Speicher des Loggers, keine zusätzliche Last am WR
+const LIVE_REFRESH_MS=1000;  // live values: from the memory of the logger, no extra load on the inverter
 
-// Kartenkonfiguration (Reihen, Namen, Farben); entity = Gesamtzähler in der DB.
+// card configuration (series, names, colours); entity = total counter in the DB.
 const SERIES=[
   {entity:'pv_total',name:'PV',color:'#cc1017',key:'pv',archive_entity:'wr:pv_total',
     annual_counter:{entities:[{entity:'pv_a_year'},{entity:'pv_b_year'}]}},
-  {entity:'load_total',name:'Verbrauch',color:'#555555',key:'consumption',archive_entity:'wr:load_total',
+  {entity:'load_total',name:t('Consumption'),color:'#555555',key:'consumption',archive_entity:'wr:load_total',
     annual_counter:{entities:[{entity:'load_year'}]}},
-  {entity:'grid_load_total',name:'Netzbezug',color:'#35b8ce',key:'import',archive_entity:'wr:grid_load_total',
+  {entity:'grid_load_total',name:t('Grid import'),color:'#35b8ce',key:'import',archive_entity:'wr:grid_load_total',
     annual_counter:{entities:[{entity:'grid_load_year'}]}},
-  {entity:'grid_feed_total',name:'Einspeisung',color:'#00a21a',key:'export',archive_entity:'wr:grid_feed_total',
+  {entity:'grid_feed_total',name:t('Feed-in'),color:'#00a21a',key:'export',archive_entity:'wr:grid_feed_total',
     annual_counter:{entities:[{entity:'grid_feed_year'}],absolute:true}}
 ];
-// archive_entity: Tageswerte aus dem WR-Archiv (Vorrang vor eigenen Tageswerten); Monate/Jahre über portal_data_url
-const SELF_CONSUMPTION={consumption_entity:'load_total',grid_import_entity:'grid_load_total',name:'Eigenversorgung',color:'#e8cf00',archive_entity:'wr:self_consumption',
+// archive_entity: daily values from the inverter archive (precedence over own daily values); months/years via portal_data_url
+const SELF_CONSUMPTION={consumption_entity:'load_total',grid_import_entity:'grid_load_total',name:t('Self-supply'),color:'#e8cf00',archive_entity:'wr:self_consumption',
   annual_counter:{entities:[{entity:'load_year'},{entity:'grid_load_year',factor:-1}]}};
 const PV_SPLIT={a_entity:'pv_a_total',b_entity:'pv_b_total'};
-// Bilanz (rct-history): entity = Messwert in der DB, role bestimmt die Rolle.
-// Verbrauch rechnet die Karte selbst aus PV + Speicher + Netz; String A nur für die Aufteilung A/B.
+// balance (rct-history): entity = measurement in the DB, role determines the role.
+// The card computes consumption itself from PV + battery + grid; string A only for the split A/B.
 const BALANCE_SERIES=[
   {entity:'pv_power',role:'pv',name:'PV'},
   {entity:'pv_a_power',role:'a',name:'A'},
-  {entity:'battery_power',role:'battery',name:'Speicher'},
-  {entity:'grid_power',role:'grid',name:'Netz'},
+  {entity:'battery_power',role:'battery',name:t('Battery')},
+  {entity:'grid_power',role:'grid',name:t('Grid')},
   {entity:'soc',soc:true,name:'SOC'}
 ];
 
-// Live-Werte für das mitlaufende Ende der Bilanz: {entity: [ms, wert]} aus /api/latest (keine eigene Abfrage).
-// PV gesamt gibt es dort nicht (die DB leitet sie aus A + B ab), SOC ist 0..1 (die Bilanz zeigt Prozent).
+// live values for the moving end of the balance: {entity: [ms, value]} from /api/latest (no own query).
+// PV total is not there (the DB derives it from A + B), SOC is 0..1 (the balance shows percent).
 function balanceLive(latest){
   const at=e=>e&&e.value!==null&&e.value!==undefined&&e.ts?[Date.parse(e.ts),Number(e.value)]:null,out={};
   for(const s of BALANCE_SERIES){
@@ -59,33 +61,33 @@ function balanceLive(latest){
 }
 
 const $=s=>document.querySelector(s);
-// 401 = Anmeldung abgelaufen/fehlt -> Anmeldeschirm
-// Mit Zeitgrenze: Nach dem Aufwachen des Handys bleiben Abfragen sonst teils ewig hängen, und die Anzeige stünde mit alten
-// Werten still, ohne Warnung.
+// 401 = login expired/missing -> login screen
+// With a time limit: after the phone wakes up, requests can otherwise hang forever and the display would stand still with old
+// values, without a warning.
 const FETCH_TIMEOUT_MS=30000,LIVE_TIMEOUT_MS=10000;
-const getJSON=async(url,timeout=FETCH_TIMEOUT_MS)=>{const r=await fetch(url,{cache:'no-cache',signal:AbortSignal.timeout?.(timeout)});if(r.status===401){showLogin();throw new Error('nicht angemeldet');}
+const getJSON=async(url,timeout=FETCH_TIMEOUT_MS)=>{const r=await fetch(url,{cache:'no-cache',signal:AbortSignal.timeout?.(timeout)});if(r.status===401){showLogin();throw new Error('not logged in');}
   if(!r.ok)throw new Error(`${url}: HTTP ${r.status}`);checkAccount(r);return r.json();};
 const postJSON=(url,data)=>fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
-// Jede Antwort nennt den WR, von dem sie stammt. Ist es nicht der dieser Seite (Konto in einem anderen Tab gewechselt oder
-// dort abgemeldet), wird neu geladen statt Werte zweier Anlagen zu mischen.
+// Every response names the inverter it comes from. If it is not the one of this page (account switched in another tab or
+// logged out there), the page reloads instead of mixing values of two systems.
 let account=null;
 function checkAccount(r){
   const s=r.headers.get('X-RCT-Serial');
-  if(account&&s&&s!==account){location.reload();throw new Error('Konto gewechselt');}
+  if(account&&s&&s!==account){location.reload();throw new Error('account switched');}
 }
 
-// Datenquelle für die Karten: latest wird regelmäßig an Ort und Stelle aktualisiert.
-// Zwischenspeicher der Datenquelle: Gleiche Abfragen, die gleichzeitig laufen (Autarkie und Statistik beim Start),
-// gehen nur einmal an den Server. Abgeschlossene Zeiträume (Ende länger als CACHE_SETTLE_MS vorbei) bleiben im
-// Speicher, damit Zurückblättern sofort zeichnet; laufende Zeiträume werden jedes Mal neu geholt.
+// data source for the cards: latest is updated in place regularly.
+// Cache of the data source: identical requests running at the same time (autarky and statistics at start) go to the
+// server only once. Finished periods (end more than CACHE_SETTLE_MS ago) stay in memory so paging back draws at once;
+// running periods are fetched again every time.
 const CACHE_SETTLE_MS=10*60000,CACHE_MAX=24;
 function makeCache(){
   const map=new Map();
   return (url,final)=>{
     let p=map.get(url);
-    if(p){map.delete(url);map.set(url,p);return p;}  // zuletzt benutzt nach hinten
+    if(p){map.delete(url);map.set(url,p);return p;}  // most recently used to the back
     p=getJSON(url);map.set(url,p);
-    // Fehler und laufende Zeiträume nicht behalten (laufende nur, solange die Abfrage unterwegs ist)
+    // do not keep errors and running periods (running ones only while the request is in flight)
     p.then(()=>{if(!final)map.delete(url);},()=>map.delete(url));
     while(map.size>CACHE_MAX)map.delete(map.keys().next().value);
     return p;
@@ -98,32 +100,32 @@ function makeSource(serial){
     `/api/series?keys=${encodeURIComponent(keys.join(','))}&from=${new Date(start).toISOString()}&to=${new Date(end).toISOString()}`;
   const src={serial,latest:{},
     async daily(start,end,ids){
-      // end ist exklusiv (Statistik-Logik): letzter Tag = Tag vor end
+      // end is exclusive (statistics logic): last day = day before end
       const last=new Date(new Date(end).getTime()-1),from=rctDayKey(new Date(start)),to=rctDayKey(last);
       const dayEnd=new Date(last.getFullYear(),last.getMonth(),last.getDate()+1);
       const data=await fetchDaily(`/api/energy/daily?from=${from}&to=${to}`,Date.now()-dayEnd>CACHE_SETTLE_MS);
       return Object.fromEntries(ids.map(id=>[id,data[id]||[]]));
     },
-    // Tage mit Verlauf als Set von Tagesschlüsseln; end exklusiv. Nie zwischenspeichern: Lücken werden nachgeladen.
+    // days with history as a set of day keys; end exclusive. Never cache: gaps are filled later.
     async days(start,end){
       return new Set(await fetchDays(`/api/series/days?from=${rctDayKey(new Date(start))}&to=${rctDayKey(new Date(new Date(end).getTime()-1))}`,false));
     },
     async series(start,end,keys){
       const data=await fetchSeries(seriesUrl(start,end,keys),Date.now()-new Date(end)>CACHE_SETTLE_MS);
-      // Vortag im Hintergrund vorladen (häufigster nächster Schritt in der Bilanz), sofern dieser Tag Daten hatte
+      // preload the previous day in the background (most common next step in the balance) if this day had data
       const s=new Date(start);
       if(s.getHours()===0&&s.getMinutes()===0&&Object.values(data).some(a=>a.length)){
         const prev=new Date(s.getFullYear(),s.getMonth(),s.getDate()-1);
         setTimeout(()=>fetchSeries(seriesUrl(prev,s,keys),true).catch(()=>{}),300);
       }
-      // Ladestand speichert der WR als 0..1, die Karte zeigt Prozent (Kopie: der Zwischenspeicher bleibt unverändert)
+      // the inverter stores the state of charge as 0..1, the card shows percent (copy: the cache stays unchanged)
       return data.soc?{...data,soc:data.soc.map(([t,v])=>[t,v===null?null:v*100])}:data;
     }};
   return src;
 }
 
-// Technik: je Baugruppe Überschrift + Kacheln,
-// 2 Kacheln je Zeile, am PC bis zu 4 Spalten nebeneinander, am Handy untereinander.
+// system view: per component a heading + tiles,
+// 2 tiles per row, on a PC up to 4 columns side by side, on a phone stacked.
 const ICON={
   inverter:'M4 4h16v12H4zM8 20h8M12 16v4M7 8l3 3-3 3M12 13h5',
   alert:'M12 3l10 18H2zM12 10v5M12 18v.5',
@@ -139,71 +141,71 @@ const ICON={
 const C={orange:'var(--energy-solar-color, #ff9800)',teal:'var(--energy-battery-out-color, #4db6ac)',
   green:'var(--success-color, #43a047)',red:'var(--error-color, #db4437)',grey:'var(--secondary-text-color, #727272)'};
 const num=(e,f)=>e&&e.value!==null&&e.value!==undefined?f(Number(e.value)):null;
-const fix=(d,u)=>v=>v.toLocaleString('de-DE',{maximumFractionDigits:d,minimumFractionDigits:d})+u;
+const fix=(d,u)=>v=>v.toLocaleString(LOCALE,{maximumFractionDigits:d,minimumFractionDigits:d})+u;
 const temp=fix(1,' °C'),watt=v=>(Math.round(v)<0?'−':'')+rctPower(v);
 const tile=(key,name,icon,color,f)=>l=>({name,icon,color,value:num(l[key],f)});
 const TECH=[
-  {title:'Wechselrichter',icon:'inverter',tiles:[faultTile,
-    tile('temp_core','Kern\u00adtemperatur','thermo',C.grey,temp),
-    tile('temp_heatsink','Kühlkörper','thermo',C.grey,temp),
-    tile('temp_bat_stage','Speicher-Leistungs\u00adteil','thermo',C.grey,temp)]},
-  {title:'Speicher',icon:'battery',tiles:[
-    tile('soc','Ladestand','battery',C.teal,v=>(v*100).toLocaleString('de-DE',{maximumFractionDigits:0})+' %'),
-    tile('battery_cycles','Ladezyklen','cycle',C.teal,v=>Math.round(v).toLocaleString('de-DE')),
-    tile('battery_soh','Zustand (SoH)','heart',C.teal,v=>(v*100).toLocaleString('de-DE',{maximumFractionDigits:1})+' %'),
+  {title:t('Inverter'),icon:'inverter',tiles:[faultTile,
+    tile('temp_core',t('Core temperature'),'thermo',C.grey,temp),
+    tile('temp_heatsink',t('Heat sink'),'thermo',C.grey,temp),
+    tile('temp_bat_stage',t('Battery power stage'),'thermo',C.grey,temp)]},
+  {id:'battery',title:t('Battery'),icon:'battery',tiles:[
+    tile('soc',t('State of charge'),'battery',C.teal,v=>(v*100).toLocaleString(LOCALE,{maximumFractionDigits:0})+' %'),
+    tile('battery_cycles',t('Charge cycles'),'cycle',C.teal,v=>Math.round(v).toLocaleString(LOCALE)),
+    tile('battery_soh',t('State of health (SoH)'),'heart',C.teal,v=>(v*100).toLocaleString(LOCALE,{maximumFractionDigits:1})+' %'),
     effTile,
-    tile('battery_stored','Geladen gesamt','battery',C.teal,kwh),
-    tile('battery_used','Entladen gesamt','battery',C.teal,kwh),
+    tile('battery_stored',t('Total charged'),'battery',C.teal,kwh),
+    tile('battery_used',t('Total discharged'),'battery',C.teal,kwh),
     calibTile]},
-  {title:'Photovoltaik',icon:'panel',tiles:[
+  {title:t('Photovoltaics'),icon:'panel',tiles:[
     tile('pv_a_power','String A','panel',C.orange,watt),
     tile('pv_b_power','String B','panel',C.orange,watt)]},
-  {title:'Verbrauch je Phase',icon:'home',tiles:[
+  {title:t('Consumption per phase'),icon:'home',tiles:[
     tile('load_l1','Phase L1','sine',C.grey,watt),
     tile('load_l2','Phase L2','sine',C.grey,watt),
     tile('load_l3','Phase L3','sine',C.grey,watt)]}
 ];
-// Fehler-Bitfelder fault[0..3].flt: 0 = kein Fehler; sonst gesetzte Bits als „Feld.Bit“ (Bedeutung laut RCT-App)
+// fault bit fields fault[0..3].flt: 0 = no fault; otherwise the set bits as "field.bit" (meaning as in the RCT app)
 const faultWords=l=>[0,1,2,3].map(i=>l['fault_'+i]),faultVal=w=>w?Number(w.value)>>>0:0;
 function faultTile(l){
-  const words=faultWords(l),base={name:'Fehlerstatus',full:true};
+  const words=faultWords(l),base={name:t('Fault status'),full:true};
   if(words.every(w=>!w))return {...base,icon:'check',color:C.grey,value:null};
   const bits=[];
   words.forEach((w,i)=>{for(let b=0;b<32;b++)if(faultVal(w)&(2**b))bits.push(`${i+1}.${b}`);});
-  if(!bits.length)return {...base,icon:'check',color:C.green,value:'Kein Fehler'};
-  return {...base,icon:'alert',color:C.red,value:(bits.length===1?'1 Fehler':bits.length+' Fehler')+' · Bit '+bits.join(', '),
-    note:words.map((w,i)=>`Feld ${i+1}: 0x${faultVal(w).toString(16).toUpperCase().padStart(8,'0')}`).join(' · ')};
+  if(!bits.length)return {...base,icon:'check',color:C.green,value:t('No fault')};
+  return {...base,icon:'alert',color:C.red,value:(bits.length===1?t('1 fault'):t('{n} faults',{n:bits.length}))+' · Bit '+bits.join(', '),
+    note:words.map((w,i)=>`${t('Field {n}',{n:i+1})}: 0x${faultVal(w).toString(16).toUpperCase().padStart(8,'0')}`).join(' · ')};
 }
-// Symbol „Technik“ in der Kopfzeile: bei Fehler mit rotem Ausrufezeichen (index.html), in jeder Ansicht sichtbar
+// symbol "System" in the header: with a red exclamation mark on a fault (index.html), visible in every view
 function markFault(l){
   const a=$('nav a[href="#technik"]'),on=faultWords(l).some(w=>faultVal(w)!==0);
   if(a.classList.contains('fault')===on)return;
   a.classList.toggle('fault',on);
-  a.title=on?'Technik: Fehler am Wechselrichter':'Technik';a.setAttribute('aria-label',a.title);
+  a.title=on?t('System: inverter fault'):t('System');a.setAttribute('aria-label',a.title);
 }
-// Gesamtzähler des Speichers (Wh seit Inbetriebnahme), ganze kWh, ab 10 MWh in MWh
+// total counters of the battery (Wh since commissioning), whole kWh, from 10 MWh in MWh
 function kwh(v){return v>=1e7?fix(1,' MWh')(v/1e6):fix(0,' kWh')(v/1e3);}
-// Wirkungsgrad = gesamt entladen / gesamt geladen (beide seit Inbetriebnahme, gemessen am Speicher). Der aktuelle
-// Ladestand fehlt dabei im Entladenen, fällt nach einigen hundert Zyklen aber nicht mehr ins Gewicht.
+// efficiency = total discharged / total charged (both since commissioning, measured at the battery). The current state of
+// charge is missing from the discharged energy, but after a few hundred cycles that no longer matters.
 function effTile(l){
   const s=num(l.battery_stored,v=>v),u=num(l.battery_used,v=>v);
-  return {name:'Wirkungs\u00adgrad',icon:'cycle',color:C.teal,value:s>0&&u!==null?fix(1,' %')(u/s*100):null};
+  return {name:t('Efficiency'),icon:'cycle',color:C.teal,value:s>0&&u!==null?fix(1,' %')(u/s*100):null};
 }
-// Nächste Batterie-Kalibrierung: Zeitpunkt in WR-Ortszeit, als Unix-Zeit kodiert (wie im Energie-Archiv)
+// next battery calibration: point in time in inverter local time, encoded as Unix time (as in the energy archive)
 function calibTile(l){
-  const e=l.bat_next_calib,base={name:'Nächste Kalibrierung',icon:'calendar',color:C.teal,full:true};
+  const e=l.bat_next_calib,base={name:t('Next calibration'),icon:'calendar',color:C.teal,full:true};
   if(!e||!e.value)return {...base,value:null};
   const d=new Date(Number(e.value)*1000),day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());
   const now=new Date(),n=Math.round((day-Date.UTC(now.getFullYear(),now.getMonth(),now.getDate()))/864e5);
-  const rel=n===0?'heute':n===1?'morgen':n>1?`in ${n} Tagen`:`vor ${-n} Tagen`;
-  return {...base,value:`${d.toLocaleDateString('de-DE',{timeZone:'UTC',day:'2-digit',month:'2-digit'})} (${rel})`,
-    note:num(l.bat_calib_interval,v=>`Kalibrierung alle ${Math.round(v)} Tage`)};
+  const rel=n===0?t('today'):n===1?t('tomorrow'):n>1?t('in {n} days',{n}):t('{n} days ago',{n:-n});
+  return {...base,value:`${d.toLocaleDateString(LOCALE,{timeZone:'UTC',day:'2-digit',month:'2-digit'})} (${rel})`,
+    note:num(l.bat_calib_interval,v=>t('Calibration every {n} days',{n:Math.round(v)}))};
 }
-// Batteriealterung: kleines SoH-Diagramm unter „Speicher“ (ein Stand je Tag, /api/battery). Feste Skala ab 70 %, damit
-// ein halbes Prozent nicht wie ein Absturz aussieht; nur bei kleineren Werten reicht sie tiefer. Antippen oder
-// Überfahren zeigt Tag, SoH und Ladezyklen. Erst ab BAT_MIN_DAYS, vorher gäbe es nur einen Punkt zu sehen.
+// battery ageing: small SoH chart below "Battery" (one value per day, /api/battery). Fixed scale from 70 %, so half a
+// percent does not look like a crash; only with smaller values does it reach lower. Tapping or hovering shows day, SoH and
+// charge cycles. Only from BAT_MIN_DAYS, before that there would be just one point to see.
 const BAT_MIN_DAYS=30,BAT_RELOAD_MS=3600e3,BAT_RETRY_MS=60e3,BAT_GAP_DAYS=7;
-let bat=[],batNext=0,batSel=null,batHTML='';  // bat: [{t (Tagesnummer), soh (%), cycles}]; batSel: Index in bat
+let bat=[],batNext=0,batSel=null,batHTML='';  // bat: [{t (day number), soh (%), cycles}]; batSel: index in bat
 async function loadBattery(){
   if(Date.now()<batNext)return;
   batNext=Date.now()+BAT_RETRY_MS;
@@ -213,24 +215,24 @@ async function loadBattery(){
     batSel=bat.findIndex(p=>p.t===sel);if(batSel<0)batSel=null;
     batNext=Date.now()+BAT_RELOAD_MS;
     drawBattery();
-  }catch(e){}  // nächster Versuch nach BAT_RETRY_MS
+  }catch(e){}  // next attempt after BAT_RETRY_MS
 }
 function batteryChart(){
   if(!bat.length||bat.at(-1).t-bat[0].t<BAT_MIN_DAYS)return '';
   const a=bat[0].t,b=bat.at(-1).t,low=Math.min(70,Math.floor(Math.min(...bat.map(p=>p.soh))/10)*10);
   const x=t=>(t-a)/(b-a)*100,y=s=>(100-s)/(100-low)*100,r=n=>n.toFixed(2);
-  const date=(t,o)=>new Date(t*864e5).toLocaleDateString('de-DE',{timeZone:'UTC',...o}),my={month:'2-digit',year:'numeric'};
-  // Lücken (WR länger offline) unterbrechen die Linie; „L“ auf denselben Punkt macht auch einen Einzeltag sichtbar
+  const date=(day,o)=>new Date(day*864e5).toLocaleDateString(LOCALE,{timeZone:'UTC',...o}),my={month:'2-digit',year:'numeric'};
+  // gaps (inverter offline for longer) interrupt the line; "L" to the same point also makes a single day visible
   const path=bat.map((p,i)=>(i&&p.t-bat[i-1].t<=BAT_GAP_DAYS?'L':`M${r(x(p.t))} ${r(y(p.soh))}L`)+`${r(x(p.t))} ${r(y(p.soh))}`).join('');
-  // Zeitachse: Jahreswechsel, wenn mindestens zwei im Zeitraum liegen, sonst Anfang und Ende
+  // time axis: year changes if at least two are in the range, otherwise start and end
   const y0=new Date(a*864e5).getUTCFullYear()+1,y1=new Date(b*864e5).getUTCFullYear(),step=Math.ceil((y1-y0+1)/6),ticks=[];
   for(let j=y0;j<=y1;j+=step)ticks.push([x(Date.UTC(j,0,1)/864e5),j]);
-  const years=y1>y0,p=bat[batSel],pct=v=>v.toLocaleString('de-DE',{maximumFractionDigits:1})+' %';
+  const years=y1>y0,p=bat[batSel],pct=v=>v.toLocaleString(LOCALE,{maximumFractionDigits:1})+' %';
   const info=p?`${date(p.t,{day:'2-digit',month:'2-digit',year:'numeric'})}: ${pct(p.soh)}`+
-    (p.cycles===null?'':`, ${p.cycles.toLocaleString('de-DE')} Zyklen`):`seit ${date(a,my)}`;
-  return `<div class="bat"><div class="bhead"><b>Batterie\u00adalterung</b><span>${info}</span></div>`+
+    (p.cycles===null?'':', '+t('{n} cycles',{n:p.cycles.toLocaleString(LOCALE)})):t('since {d}',{d:date(a,my)});
+  return `<div class="bat"><div class="bhead"><b>${t('Battery ageing')}</b><span>${info}</span></div>`+
     `<div class="bplot"><div class="by"><span>100 %</span><span>${low} %</span></div><div class="barea" role="img" `+
-    `aria-label="Zustand der Batterie von ${date(a,my)} bis ${date(b,my)}: ${pct(bat[0].soh)} auf ${pct(bat.at(-1).soh)}">`+
+    `aria-label="${t('Battery health from {a} to {b}: {x} to {y}',{a:date(a,my),b:date(b,my),x:pct(bat[0].soh),y:pct(bat.at(-1).soh)})}">`+
     `<svg viewBox="0 0 100 100" preserveAspectRatio="none">`+(years?ticks.map(([q])=>`<path class="bgrid" d="M${r(q)} 0V100"/>`).join(''):'')+
     `<path class="bgrid" d="M0 0H100M0 100H100"/><path class="bline" d="${path}"/></svg>`+
     (p?`<i class="bdot" style="left:${r(x(p.t))}%;top:${r(y(p.soh))}%"></i>`:'')+`</div></div>`+
@@ -238,24 +240,24 @@ function batteryChart(){
       :`<span class="bfirst">${date(a,my)}</span><span class="blast">${date(b,my)}</span>`}</div></div>`;
 }
 function drawBattery(){batHTML=batteryChart()+rctUsageHeatmap(use,rctDayKey(new Date()),useSel,useYear,useLeg,useHelp);if(src)renderTech(src.latest);}
-// Speichernutzung: Heatmap je Woche unter der Batteriealterung (/api/battery/usage, gleicher Takt wie /api/battery).
-// Antippen oder Überfahren eines Felds zeigt die Woche im Kopf, des „?“ die Erklärung; ‹ › wählt das Jahr.
-let use=[],useNext=0,useSel=null,useYear=null,useLeg=null,useHelp=false;  // useSel: Montag der gewählten Woche; useYear null = jüngstes Jahr; useLeg: Legendenfeld
+// battery usage: heatmap per week below the battery ageing (/api/battery/usage, same cycle as /api/battery).
+// Tapping or hovering a field shows the week in the head, the "?" the explanation; ‹ › chooses the year.
+let use=[],useNext=0,useSel=null,useYear=null,useLeg=null,useHelp=false;  // useSel: Monday of the chosen week; useYear null = most recent year; useLeg: legend field
 async function loadUsage(){
   if(Date.now()<useNext)return;
   useNext=Date.now()+BAT_RETRY_MS;
   try{use=await getJSON('/api/battery/usage');useNext=Date.now()+BAT_RELOAD_MS;drawBattery();}
-  catch(e){}  // nächster Versuch nach BAT_RETRY_MS
+  catch(e){}  // next attempt after BAT_RETRY_MS
 }
 function pickUsage(e){
-  if(e.target.closest?.('.uyears'))return;  // sonst baute pointerdown den Knopf vor dem click neu auf
+  if(e.target.closest?.('.uyears'))return;  // otherwise pointerdown would rebuild the button before the click
   const c=e.target.closest?.('.ucells [data-w]'),l=e.target.closest?.('.ulegend [data-l]');
-  // Woche bleibt gewählt, solange der Zeiger in der Kachel ist (sonst ginge sie auf dem Weg zu den Tagen darunter verloren)
+  // the week stays chosen while the pointer is in the tile (otherwise it would get lost on the way to the days below)
   const sel=c?c.dataset.w:e.target.closest?.('.use')?useSel:null,leg=l?Number(l.dataset.l):null,help=!!e.target.closest?.('.uhelp');
-  if(e.type==='pointermove'&&!c&&!l&&e.target.closest?.('.ucells,.ulegend'))return;  // Lücken zwischen Feldern
+  if(e.type==='pointermove'&&!c&&!l&&e.target.closest?.('.ucells,.ulegend'))return;  // gaps between fields
   if(sel!==useSel||leg!==useLeg||help!==useHelp){useSel=sel;useLeg=leg;useHelp=help;drawBattery();}
 }
-// Ereignisse an #tech statt an der Kachel: Die Kacheln werden bei jedem neuen Messwert neu aufgebaut.
+// events on #tech instead of the tile: the tiles are rebuilt with every new measurement.
 function pickBattery(e){
   const area=e.target.closest?.('.barea');let sel=null;
   if(area&&bat.length){
@@ -318,7 +320,7 @@ const TECH_CSS=`
   .utip{position:absolute;bottom:100%;left:50%;transform:translateX(-50%);margin-bottom:5px;padding:3px 6px;border-radius:4px;
     white-space:nowrap;font-size:11px;font-weight:500;pointer-events:none;z-index:2;
     background:var(--primary-text-color);color:var(--card-background-color)}
-  .utip.low{bottom:auto;top:100%;margin:5px 0 0}  /* Q1: unter dem Feld, sonst verdeckt es den Kopf */
+  .utip.low{bottom:auto;top:100%;margin:5px 0 0}  /* Q1: below the field, otherwise it covers the head */
   .ucells .u4,.ucells .u5{color:#fff}
   .ucells i,.ulegend i{border-radius:3px}
   .ulegend i{height:12px}
@@ -332,7 +334,7 @@ const TECH_CSS=`
   .use{--rct-use:#2e9d3a;position:relative}
   .uhelp{box-sizing:border-box;width:20px;height:20px;min-height:0;margin-left:6px;padding:0;border:1px solid var(--divider-color);
     border-radius:6px;background:transparent;color:var(--secondary-text-color);font:inherit;font-size:12px;font-weight:600;line-height:18px;
-    cursor:help;vertical-align:1px}  /* min-height: sonst gilt die globale Knopfhöhe (30 px) und es wird ein Oval */
+    cursor:help;vertical-align:1px}  /* min-height: otherwise the global button height (30 px) applies and it becomes an oval */
   .uhelp.on{background:var(--divider-color);color:var(--primary-text-color)}
   .ubody{position:relative}
   .uhelpbox b{display:block;margin-bottom:4px;font-weight:600}
@@ -343,10 +345,10 @@ const TECH_CSS=`
   .ur{box-shadow:inset 0 0 0 1px var(--secondary-text-color)}
   .us{box-shadow:0 0 0 2px var(--primary-text-color);position:relative;z-index:1}
   .ulegend{position:relative;display:flex;align-items:center;gap:2px;margin-top:8px;flex-wrap:wrap}
-  .utip.lg{left:0;transform:none}  /* über der Legende, linksbündig: passt auch auf schmale Karten */
+  .utip.lg{left:0;transform:none}  /* above the legend, left-aligned: also fits narrow cards */
   .ulegend i{width:12px}
   .ulegend span{margin:0 4px}
-  .ulegend span:first-of-type{margin-left:0}  /* nicht first-child: davor kann das Schild stehen */
+  .ulegend span:first-of-type{margin-left:0}  /* not first-child: the label may come before it */
   .ulegend i{cursor:pointer}
   .udays{display:grid;grid-template-columns:28px repeat(7,minmax(0,1fr));gap:2px 3px;align-items:center;text-align:center;margin-top:10px}
   .udays span{font-size:11px;white-space:nowrap;overflow:hidden}
@@ -354,10 +356,10 @@ const TECH_CSS=`
   .udays i{height:22px;display:grid;place-items:center;font-size:10px;font-style:normal;line-height:1;border-radius:3px}
   .udays .u4,.udays .u5{color:#fff}
 `;
-// 'panel' = gemeinsames Solarpanel aus rct-shared.js (wie im Energiefluss), sonst Strichsymbol aus ICON
+// 'panel' = shared solar panel from rct-shared.js (as in the energy flow), otherwise a line symbol from ICON
 const svg=k=>k==='panel'?`<svg class="panel" viewBox="0 0 ${RCT_PANEL.w} ${RCT_PANEL.h}">${RCT_PANEL.svg}</svg>`:`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${ICON[k]}"/></svg>`;
-// Nur neu aufbauen, wenn die Ansicht sichtbar ist und sich etwas geändert hat (der Live-Takt kommt jede Sekunde):
-// sonst gingen Tooltips und Auswahl ständig verloren. showView() holt das Zeichnen beim Umschalten nach.
+// only rebuild if the view is visible and something has changed (the live tick comes every second):
+// otherwise tooltips and selection would keep getting lost. showView() catches up on drawing when switching.
 let techHTML='';
 function renderTech(latest){
   if(!latest||$('#tech').closest('[data-view]').hidden)return;
@@ -365,21 +367,21 @@ function renderTech(latest){
   const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const html=`<style>${TECH_CSS}</style>`+TECH.map(sec=>`<div class="tsec"><h2>${svg(sec.icon)}${esc(sec.title)}</h2>`+
     sec.tiles.map(f=>{const t=f(latest);return `<div class="htile${t.full?' full':''}" style="--c:${t.color}" title="${esc(t.note)}">`+
-      `<i>${svg(t.icon)}</i><div><b>${esc(t.name)}</b><span>${esc(t.value??'–')}</span></div></div>`;}).join('')+(sec.title==='Speicher'?batHTML:'')+'</div>').join('');
+      `<i>${svg(t.icon)}</i><div><b>${esc(t.name)}</b><span>${esc(t.value??'–')}</span></div></div>`;}).join('')+(sec.id==='battery'?batHTML:'')+'</div>').join('');
   if(html===techHTML)return;
   techHTML=html;$('#tech').innerHTML=html;
 }
 
 let src=null,cards=[],liveTimer=null,liveBusy=false,balanceCard=null,compareCard=null;
 
-// Immer nur eine Abfrage zugleich: Bei langsamer Verbindung (Handy) dauert eine Antwort länger als der Takt, sonst
-// liefen Abfragen parallel und eine ältere Antwort könnte eine neuere überschreiben.
+// only one request at a time: on a slow connection (phone) a response takes longer than the tick, otherwise requests
+// would run in parallel and an older response could overwrite a newer one.
 async function refreshLive(){
   if(!src||liveBusy)return;
   liveBusy=true;
   try{
     const latest=await getJSON('/api/latest',LIVE_TIMEOUT_MS);
-    // an Ort und Stelle ersetzen: die Karten lesen src.latest beim nächsten Laden
+    // replace in place: the cards read src.latest on their next load
     for(const k of Object.keys(src.latest))delete src.latest[k];
     Object.assign(src.latest,latest);
     const vals=Object.fromEntries(Object.entries(latest).map(([k,e])=>[k,e.value]));
@@ -388,17 +390,17 @@ async function refreshLive(){
     markFault(latest);
     balanceCard?.pushLive(balanceLive(latest));
     const ts=Object.values(latest).map(e=>e.ts).filter(Boolean).sort().pop();
-    // Keine Uhrzeit im Kopf; nur Warnung, wenn keine oder veraltete Werte (> 5 min)
+    // no clock in the header; only a warning if there are no or outdated values (> 5 min)
     const old=ts&&Date.now()-new Date(ts)>5*60000;
-    $('#updated').textContent=!ts?'noch keine Werte':old?'Werte veraltet':'';
-    if(old)$('#updated').title='Letzte Werte: '+new Date(ts).toLocaleString('de-DE');
-  }catch(e){if(!$('#login').hidden)return;$('#updated').textContent='Keine Verbindung zum Logger';}
+    $('#updated').textContent=!ts?t('no values yet'):old?t('values outdated'):'';
+    if(old)$('#updated').title=t('Last values: ')+new Date(ts).toLocaleString(LOCALE);
+  }catch(e){if(!$('#login').hidden)return;$('#updated').textContent=t('No connection to the logger');}
   finally{liveBusy=false;}
 }
 
-// Kein weißer Fokusrahmen um das Diagramm: Der Diagrammrahmen (.scroller) ist für die Tastatur fokussierbar, hat in
-// der Karte aber keine eigene Fokus-Darstellung; beim Antippen zeichnete der Browser
-// seinen Standardrahmen. Die Regel hängt als adoptedStyleSheet am Shadow-Root und übersteht so jedes Neuzeichnen.
+// no white focus ring around the chart: the chart frame (.scroller) is focusable for the keyboard but has no focus style of
+// its own in the card; on tap the browser drew its default ring. The rule is attached as an adoptedStyleSheet to the shadow
+// root and so survives every redraw.
 const NO_FOCUS_RING=(()=>{try{const sh=new CSSStyleSheet();sh.replaceSync('.scroller:focus,.wrap:focus,svg:focus{outline:none}');return sh;}catch(e){return null;}})();
 function noFocusRing(card){
   if(NO_FOCUS_RING&&card.shadowRoot)card.shadowRoot.adoptedStyleSheets=[...card.shadowRoot.adoptedStyleSheets,NO_FOCUS_RING];
@@ -407,7 +409,7 @@ function noFocusRing(card){
 async function startDashboard(serial){
   src=makeSource(serial);
   await refreshLive();
-  // Karten neu aufbauen, damit sie mit der neuen Quelle laden
+  // rebuild the cards so they load with the new source
   for(const [sel,type,cfg] of [['#autarky','rct-autarky',{default_period:'week'}],
                                ['#compare','rct-energy-compare',{default_period:'week',pv_split:PV_SPLIT,drill:true,compare_previous:true}],
                                ['#balance','rct-history',{series:BALANCE_SERIES,
@@ -417,8 +419,8 @@ async function startDashboard(serial){
       portal_data_url:'/api/archive'});
     $(sel).replaceChildren(el);
     if(type==='rct-history')balanceCard=el;
-    // Sprung vom Tagesbalken der Statistik in die Bilanz und zurück. Ansicht zuerst umschalten (verborgen hat die
-    // Karte keine Breite); der Wechsel steht im Browserverlauf, „Zurück“ des Browsers führt also ebenfalls zur Statistik.
+    // jump from the daily bar of the statistics into the balance and back. Switch the view first (hidden, the card has no
+    // width); the change is in the browser history, so the browser's "back" also leads to the statistics.
     if(cfg.drill){
       compareCard=el;
       el.addEventListener('rct-open-day',e=>{location.hash='#bilanz';showView();balanceCard.openDay(e.detail.date,e.detail.from);});
@@ -429,21 +431,21 @@ async function startDashboard(serial){
   }
   clearInterval(liveTimer);liveTimer=setInterval(()=>{if(!document.hidden)refreshLive();},LIVE_REFRESH_MS);
 }
-// Tab wieder sichtbar: sofort aktualisieren statt bis zum nächsten Takt zu warten
+// tab visible again: update at once instead of waiting for the next tick
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&src&&$('#login').hidden)refreshLive();});
 
 function showView(){
-  // #vergleich = alter Name der Ansicht Statistik (Lesezeichen)
+  // #vergleich = old name of the statistics view (bookmarks)
   let name=location.hash==='#vergleich'?'statistik':location.hash.slice(1);
-  if(![...document.querySelectorAll('[data-view]')].some(e=>e.dataset.view===name))name='fluss';  // leer oder unbekannt
+  if(![...document.querySelectorAll('[data-view]')].some(e=>e.dataset.view===name))name='fluss';  // empty or unknown
   document.querySelectorAll('[data-view]').forEach(e=>e.hidden=e.dataset.view!==name);
   document.querySelectorAll('nav a').forEach(a=>{const on=a.hash==='#'+name;a.classList.toggle('active',on);on?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current');});
-  if(src)renderTech(src.latest);  // im Hintergrund nicht gezeichnet: beim Umschalten sofort nachholen
+  if(src)renderTech(src.latest);  // not drawn in the background: catch up at once when switching
 }
 
-// Anmeldeschirm: Seriennummer des eigenen WR und PIN (Zugangsliste auf dem Server, siehe README).
+// login screen: serial number of the own inverter and PIN (approval list on the server, see README).
 function showLogin(){
-  if(!$('#login').hidden)return;  // schon offen: sonst spränge der Cursor mitten in der Eingabe ins erste Feld zurück
+  if(!$('#login').hidden)return;  // already open: otherwise the cursor would jump back to the first field in the middle of typing
   clearInterval(liveTimer);
   $('#login').hidden=false;document.body.classList.add('locked');$('#updated').textContent='';$('#who').textContent='';$('#account').textContent='';
   const form=$('#login form'),input=$('#login input[name=serial]'),pin=$('#login input[name=pin]'),msg=$('#login .msg');
@@ -453,13 +455,13 @@ function showLogin(){
     try{
       const r=await postJSON('/api/login',{serial:input.value,pin:pin.value});
       if(r.ok){location.reload();return;}
-      msg.textContent=(await r.json().catch(()=>({}))).error||`Anmeldung fehlgeschlagen (HTTP ${r.status})`;
-    }catch(err){msg.textContent='Keine Verbindung zum Logger';}
+      msg.textContent=tServer((await r.json().catch(()=>({}))).error)||t('Login failed (HTTP {s})',{s:r.status});
+    }catch(err){msg.textContent=t('No connection to the logger');}
     form.querySelector('button').disabled=false;pin.value='';pin.focus();
   };
 }
 
-// PIN ändern (Dialog): bisherige PIN + neue PIN zweimal; der Server setzt ein neues Cookie.
+// change the PIN (dialog): current PIN + new PIN twice; the server sets a new cookie.
 function setupPinDialog(){
   const box=$('#pinbox'),form=box.querySelector('form'),msg=box.querySelector('.msg'),save=form.querySelector('button[type=submit]');
   const f=n=>form.querySelector(`input[name=${n}]`);
@@ -467,23 +469,23 @@ function setupPinDialog(){
   form.querySelector('button[value=cancel]').onclick=()=>box.close();
   form.onsubmit=async e=>{
     e.preventDefault();msg.style.color='';
-    if(f('new').value!==f('new2').value){msg.textContent='Die neuen Passwörter stimmen nicht überein.';f('new2').focus();return;}
-    if(f('new').value.trim().length<6){msg.textContent='Das neue Passwort braucht mindestens 6 Zeichen.';f('new').focus();return;}
+    if(f('new').value!==f('new2').value){msg.textContent=t('The new passwords do not match.');f('new2').focus();return;}
+    if(f('new').value.trim().length<6){msg.textContent=t('The new password needs at least 6 characters.');f('new').focus();return;}
     msg.textContent='';save.disabled=true;
     try{
       const r=await postJSON('/api/pin',{serial:account,old:f('old').value,new:f('new').value});
       if(r.status===401){box.close();showLogin();return;}
-      if(r.ok){msg.style.color='var(--primary-color)';msg.textContent='Passwort geändert.';setTimeout(()=>box.close(),1200);return;}
-      msg.textContent=(await r.json().catch(()=>({}))).error||`Ändern fehlgeschlagen (HTTP ${r.status})`;
-    }catch(err){msg.textContent='Keine Verbindung zum Logger';}
+      if(r.ok){msg.style.color='var(--primary-color)';msg.textContent=t('Password changed.');setTimeout(()=>box.close(),1200);return;}
+      msg.textContent=tServer((await r.json().catch(()=>({}))).error)||t('Change failed (HTTP {s})',{s:r.status});
+    }catch(err){msg.textContent=t('No connection to the logger');}
     save.disabled=false;
   };
 }
 
-// Konten dieses Browsers: Liste zum Wechseln (ab zwei), weiteres Konto anmelden, abmelden. Nach jedem Wechsel lädt die
-// Seite neu, damit nichts vom vorigen WR stehen bleibt; die Ansicht (#…) bleibt.
+// accounts of this browser: list for switching (from two), log in another account, log out. After every switch the page
+// reloads so nothing of the previous inverter remains; the view (#…) stays.
 function setupAccounts(me){
-  const list=me.accounts||[],many=list.length>1,label=a=>a.description||'Wechselrichter';
+  const list=me.accounts||[],many=list.length>1,label=a=>a.description||t('Inverter');
   const act=async(btn,url,data,failed)=>{
     btn.disabled=true;
     try{const r=await postJSON(url,data);if(!r.ok&&r.status!==401&&r.status!==403)throw new Error(`HTTP ${r.status}`);location.reload();}
@@ -495,10 +497,10 @@ function setupAccounts(me){
     const btn=document.createElement('button'),name=document.createElement('b'),sn=document.createElement('span');
     name.textContent=label(a);sn.textContent='S/N '+a.serial;btn.append(name,sn);
     if(a.serial===me.serial){btn.setAttribute('aria-current','true');btn.onclick=()=>{$('#settings').open=false;};}
-    else btn.onclick=()=>act(btn,'/api/switch',{serial:a.serial},()=>{sn.textContent='Keine Verbindung, erneut versuchen';});
+    else btn.onclick=()=>act(btn,'/api/switch',{serial:a.serial},()=>{sn.textContent=t('No connection, try again');});
     return btn;
   }));
-  const out=$('#logout'),all=$('#logoutall'),failed=btn=>()=>{btn.textContent='Keine Verbindung, erneut abmelden';};
+  const out=$('#logout'),all=$('#logoutall'),failed=btn=>()=>{btn.textContent=t('No connection, log out again');};
   all.hidden=!many;
   out.onclick=()=>act(out,'/api/logout',{serial:me.serial},failed(out));
   all.onclick=()=>act(all,'/api/logout',{all:true},failed(all));
@@ -511,17 +513,17 @@ function setupAccounts(me){
     try{
       const r=await postJSON('/api/login',{serial:f('serial').value,pin:f('pin').value});
       if(r.ok){location.reload();return;}
-      msg.textContent=(await r.json().catch(()=>({}))).error||`Anmeldung fehlgeschlagen (HTTP ${r.status})`;
-    }catch(err){msg.textContent='Keine Verbindung zum Logger';}
+      msg.textContent=tServer((await r.json().catch(()=>({}))).error)||t('Login failed (HTTP {s})',{s:r.status});
+    }catch(err){msg.textContent=t('No connection to the logger');}
     save.disabled=false;f('pin').value='';f('pin').focus();
   };
 }
 
-// Alle Jahres-, Monats- und Tageswerte als ZIP mit drei CSV-Dateien
+// all yearly, monthly and daily values as a ZIP with three CSV files (English, comma separated)
 function setupExport(){
   const btn=$('#export'),label=btn.textContent;
   btn.onclick=async()=>{
-    btn.disabled=true;btn.textContent='Wird erstellt …';
+    btn.disabled=true;btn.textContent=t('Creating …');
     let text=label;
     try{
       const r=await fetch('/api/export');
@@ -529,38 +531,39 @@ function setupExport(){
       if(!r.ok)throw new Error(`HTTP ${r.status}`);
       checkAccount(r);
       const url=URL.createObjectURL(await r.blob()),a=document.createElement('a');
-      a.href=url;a.download=`RCT-Energie-${rctDayKey(new Date())}.zip`;a.click();
+      a.href=url;a.download=`${t('PV-Energy')}-${rctDayKey(new Date())}.zip`;a.click();
       setTimeout(()=>URL.revokeObjectURL(url),60000);
       $('#settings').open=false;
-    }catch(err){text='Fehlgeschlagen, erneut versuchen';}
+    }catch(err){text=t('Failed, try again');}
     finally{btn.disabled=false;btn.textContent=text;}
   };
 }
 
 async function main(){
+  translatePage();  // static texts of index.html (English in the file) in the language of the browser
   window.addEventListener('hashchange',showView);showView();
-  // Ansicht über die Kopfzeile gewählt: Der Weg durch die Ebenen ist beendet, kein Rücksprung mehr (Bilanz und Statistik)
+  // view chosen via the header: the path through the levels has ended, no back button any more (balance and statistics)
   $('nav').addEventListener('click',e=>{if(e.target.closest('a')){balanceCard?.clearBack();compareCard?.clearBack();}});
-  // Karten mit eigenem Abruf (Statistik: /api/archive) melden eine abgelaufene Anmeldung per Ereignis
+  // cards with their own fetch (statistics: /api/archive) report an expired login via an event
   window.addEventListener('rct-unauthorized',()=>{if($('#login').hidden)showLogin();});
   let me;
   while(!me){
     try{me=await getJSON('/api/me');}
     catch(e){
-      if(!$('#login').hidden)return;  // 401 -> showLogin() ist schon offen
-      $('#updated').textContent='Keine Verbindung zum Logger';  // z. B. Neustart des Containers: weiter versuchen
+      if(!$('#login').hidden)return;  // 401 -> showLogin() is already open
+      $('#updated').textContent=t('No connection to the logger');  // e.g. restart of the container: keep trying
       await new Promise(r=>setTimeout(r,3000));
     }
   }
   $('#updated').textContent='';
   if(!me?.serial){showLogin();return;}
   account=me.serial;
-  // Gerätename und darunter die Seriennummer stehen im Einstellungsmenü (nicht im Kopf)
+  // device name and below it the serial number are in the settings menu (not in the header)
   const name=document.createElement('b'),sn=document.createElement('span');
-  name.textContent=me.description||'Wechselrichter';sn.textContent='S/N '+me.serial;
+  name.textContent=me.description||t('Inverter');sn.textContent='S/N '+me.serial;
   $('#who').replaceChildren(name,sn);
   $('#settings').hidden=false;
-  // Menü schließen bei Klick daneben oder Esc
+  // close the menu on a click outside or Esc
   document.addEventListener('click',e=>{if(!$('#settings').contains(e.target))$('#settings').open=false;});
   document.addEventListener('keydown',e=>{if(e.key==='Escape')$('#settings').open=false;});
   setupExport();

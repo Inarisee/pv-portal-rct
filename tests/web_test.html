@@ -1,13 +1,24 @@
 <!DOCTYPE html>
 <meta charset="utf-8">
 <style>body{margin:0;width:390px}</style>
-<!-- Checks for tests/web_test.py: run in the browser with the real modules from app/web/ and synthetic data -->
+<!-- Checks for tests/web_test.py: run in the browser with the real modules from app/web/ and synthetic data.
+     The page runs twice, with ?lang=en and ?lang=de; L(en, de) is the expected text in the language of the run. -->
 <pre id="out"></pre>
 <script type="module">
-const out=[],check=(name,ok,extra='')=>out.push(`${ok?'OK  ':'FAIL'} ${name} ${ok?'':extra}`);
+const {LANG,LOCALE,t,tServer}=await import('/web/rct-i18n.js'),L=(en,de)=>LANG==='de'?de:en;
+const out=[],check=(name,ok,extra='')=>out.push(`${ok?'OK  ':'FAIL'} [${LANG}] ${name} ${ok?'':extra}`);
+// a number as shown in the language of the run -> Number
+const parse=x=>Number(LANG==='de'?x.replace(/\./g,'').replace(',','.'):x.replace(/,/g,''));
 const H_MS=3600e3,MIN=60e3;
 const until=async f=>{for(let i=0;i<100&&!f();i++)await new Promise(r=>setTimeout(r,20));return f();};
 try{
+  // --- Language
+  check('Language from ?lang=',LANG===new URLSearchParams(location.search).get('lang'),LANG);
+  check('Translation with placeholder',t('Total {d}',{d:'x'})===L('Total x','Gesamt x'));
+  check('Server message with a number is translated',tServer('Too many failed attempts, please try again in 12 min.')===
+    L('Too many failed attempts, please try again in 12 min.','Zu viele Fehlversuche, bitte in 12 min erneut.'));
+  check('Unknown server message stays unchanged',tServer('something else')==='something else');
+
   await import('/web/rct-history.js');await import('/web/rct-energy-compare.js');
   const H=customElements.get('rct-history'),E=customElements.get('rct-energy-compare');
 
@@ -34,7 +45,7 @@ try{
   const val={pv_power:3000,pv_a_power:1500,battery_power:-500,grid_power:100,soc:50};
   const ser=k=>[...row(0,10,val[k]),...row(16,23.99,val[k])].map(p=>[p.last_changed,val[k]]);
   card.setConfig({series:[{entity:'pv_power',role:'pv',name:'PV'},{entity:'pv_a_power',role:'a',name:'A'},
-    {entity:'battery_power',role:'battery',name:'Speicher'},{entity:'grid_power',role:'grid',name:'Netz'},{entity:'soc',soc:true,name:'SOC'}]});
+    {entity:'battery_power',role:'battery',name:'Battery'},{entity:'grid_power',role:'grid',name:'Grid'},{entity:'soc',soc:true,name:'SOC'}]});
   card.day=new Date(s);document.body.append(card);
   card.source={series:async(a,b,keys)=>Object.fromEntries(keys.map(k=>[k,ser(k)]))};
   await until(()=>card.shadowRoot.querySelector('[data-k="bil:home"] path'));
@@ -55,24 +66,25 @@ try{
 
   // Daily energy below the legend
   const energy={pv_total:10,pv_a_total:6,pv_b_total:4,load_total:8,grid_feed_total:3,grid_load_total:2},asked=[];
-  const dayCfg={series:[{key:'pv',name:'PV',entity:'pv_total'},{key:'consumption',name:'Verbrauch',entity:'load_total'},
-    {key:'import',name:'Netzbezug',entity:'grid_load_total'},{key:'export',name:'Einspeisung',entity:'grid_feed_total'}],
-    self_consumption:{name:'Eigenversorgung',consumption_entity:'load_total',grid_import_entity:'grid_load_total'},pv_split:{a_entity:'pv_a_total',b_entity:'pv_b_total'}};
+  const N={consumption:t('Consumption'),import:t('Grid import'),export:t('Feed-in'),own:t('Self-supply')};
+  const dayCfg={series:[{key:'pv',name:'PV',entity:'pv_total'},{key:'consumption',name:N.consumption,entity:'load_total'},
+    {key:'import',name:N.import,entity:'grid_load_total'},{key:'export',name:N.export,entity:'grid_feed_total'}],
+    self_consumption:{name:N.own,consumption_entity:'load_total',grid_import_entity:'grid_load_total'},pv_split:{a_entity:'pv_a_total',b_entity:'pv_b_total'}};
   const daySrc={daily:async(a,b,ids)=>{asked.push([+a,+b]);return Object.fromEntries(ids.map(id=>[id,energy[id]&&+a===s?[{start:'2026-06-10T00:00:00',change:energy[id]}]:[]]));}};
   const total=()=>[...card.shadowRoot.querySelectorAll('.daytotal .tile')].map(x=>x.querySelector('.tname').textContent+' '+x.querySelector('strong').textContent).join('|');
   card.setConfig({...card.config,day_tiles:d=>E.dayTiles(daySrc,d,dayCfg)});
   await until(()=>total().includes('10 kWh'));
-  check('Balance: daily energy below the legend',total()==='PV 10 kWh|Verbrauch 8 kWh|Netzbezug 2 kWh|Einspeisung 3 kWh|Eigenversorgung 6 kWh',total());
+  check('Balance: daily energy below the legend',total()===L('PV 10 kWh|Consumption 8 kWh|Grid import 2 kWh|Feed-in 3 kWh|Self-supply 6 kWh','PV 10 kWh|Verbrauch 8 kWh|Netzbezug 2 kWh|Einspeisung 3 kWh|Eigenversorgung 6 kWh'),total());
   got=card.shadowRoot.querySelector('.daytotal').textContent;
-  check('Balance: daily energy with date and A/B',got.includes('Gesamt 10.6.2026')&&got.includes('A 6 · B 4 kWh'),got);
+  check('Balance: daily energy with date and A/B',got.includes(L('Total ','Gesamt ')+new Date(s).toLocaleDateString(LOCALE))&&got.includes('A 6 · B 4 kWh'),got);
   check('Balance: daily energy queries exactly that day',asked[0][0]===s&&asked[0][1]===e,JSON.stringify(asked));
   card.openDay(new Date(e),null);await until(()=>card.start===e&&asked.length>1);await until(()=>card._totals.start===e);
-  check('Balance: day without daily energy shows no values',total()==='PV –|Verbrauch –|Netzbezug –|Einspeisung –|Eigenversorgung –',total());
+  check('Balance: day without daily energy shows no values',total()===L('PV –|Consumption –|Grid import –|Feed-in –|Self-supply –','PV –|Verbrauch –|Netzbezug –|Einspeisung –|Eigenversorgung –'),total());
 
   // --- Statistics
   const year=new Date().getFullYear();
   const cfg={default_period:'year',compare_previous:true,portal_data_url:'/archive.json',series:[{key:'pv',name:'PV',entity:'pv_total'},
-    {key:'consumption',name:'Verbrauch',entity:'load_total'},{key:'import',name:'Netzbezug',entity:'grid_load_total'},{key:'export',name:'Einspeisung',entity:'grid_feed_total'}],
+    {key:'consumption',name:N.consumption,entity:'load_total'},{key:'import',name:N.import,entity:'grid_load_total'},{key:'export',name:N.export,entity:'grid_feed_total'}],
     self_consumption:{consumption_entity:'load_total',grid_import_entity:'grid_load_total'}};
   const days={pv_total:10,load_total:8,grid_feed_total:3,grid_load_total:2};
   const source={latest:{},days:async()=>new Set(),daily:async(a,b,ids)=>Object.fromEntries(ids.map(id=>[id,
@@ -80,10 +92,10 @@ try{
   const stat=document.createElement('rct-energy-compare');stat.setConfig(cfg);document.body.append(stat);stat.source=source;
   await until(()=>stat._hasChart);
   const names=[...stat.shadowRoot.querySelectorAll('.summary .tname')].map(x=>x.textContent);
-  check('Statistics: tiles including "Eigenversorgung"',names.join('|')==='PV|Verbrauch|Netzbezug|Einspeisung|Eigenversorgung',names.join('|')+stat.shadowRoot.querySelector('.chart').textContent);
+  check('Statistics: tiles including self-supply',names.join('|')===L('PV|Consumption|Grid import|Feed-in|Self-supply','PV|Verbrauch|Netzbezug|Einspeisung|Eigenversorgung'),names.join('|')+stat.shadowRoot.querySelector('.chart').textContent);
   check('Statistics: bars drawn',stat.shadowRoot.querySelectorAll('.energy-bar').length===5);
   const axis=values=>{const d=new DOMParser().parseFromString(`<svg>${E.plotMarkup([{key:'pv',name:'PV',rows:values.map((v,i)=>({start:i,change:v}))}],values.map((v,i)=>i),values.length,'week',false).axis}</svg>`,'text/html');
-    return [...d.querySelectorAll('text')].slice(1).map(x=>Number(x.textContent.replace('.','').replace(',','.')));};
+    return [...d.querySelectorAll('text')].slice(1).map(x=>parse(x.textContent));};
   got=[[10],[23.4],[0.7],[1234]].map(axis);
   check('Axis starts at 0',got.every(a=>a.length>1&&Math.min(...a)===0),JSON.stringify(got));
   check('Axis extends below 0 for negative values',Math.min(...axis([10,-3]))===-3,axis([10,-3]));
@@ -108,22 +120,22 @@ try{
   }
   stat._renderSummary([{key:'pv',name:'PV',rows:[],previousTotal:3200}]);
   got=stat.shadowRoot.querySelector('.summary .tile').textContent;
-  check('Tile without values shows no deviation',got.includes('Vorjahr 3.200')&&!got.includes('%'),got);
+  check('Tile without values shows no deviation',got.includes(L('Previous year 3,200','Vorjahr 3.200'))&&!got.includes('%'),got);
   stat._renderSummary([{key:'pv',name:'PV',rows:[{change:3520}],previousTotal:3200}]);
   got=stat.shadowRoot.querySelector('.summary .tile').textContent;
   check('Tile with values shows the deviation',got.includes('+10 %'),got);
   stat._config.pv_split={a_entity:'pv_a_total',b_entity:'pv_b_total'};
   stat._renderSummary([{key:'pv',name:'PV',rows:[{change:3.55}],stringTotals:{a:2.12,b:1.43}}]);
   got=stat.shadowRoot.querySelector('.summary .strings').textContent;
-  check('Statistics: A/B split with unit',got==='A 2,12 · B 1,43 kWh',got);
+  check('Statistics: A/B split with unit',got===L('A 2.12 · B 1.43 kWh','A 2,12 · B 1,43 kWh'),got);
   const rings=document.createElement('rct-autarky');rings.setConfig({...cfg,compare_previous:false});document.body.append(rings);rings.source=source;
   await until(()=>rings._hasChart&&rings.shadowRoot.querySelector('.chart h3'));
   got=rings.shadowRoot.querySelector('.chart').textContent;
-  check('Self-sufficiency rings: 75 % and 70 %',got.includes('75 %')&&got.includes('70 %')&&got.includes('Eigenversorgung: 6 kWh'),got);
+  check('Self-sufficiency rings: 75 % and 70 %',got.includes('75 %')&&got.includes('70 %')&&got.includes(L('Self-supply: 6 kWh','Eigenversorgung: 6 kWh')),got);
   // --- Energy flow: source circle, line and target circle turn coloured together from 10 W (grey again only below 5 W)
   const {RCT_COLORS:K}=await import('/web/rct-shared.js');await import('/web/rct-flow.js');
-  const NAME={[K.solar]:'PV',[K.imported]:'Bezug',[K.exported]:'Einspeisung',[K.batteryOut]:'Entladen',[K.batteryIn]:'Laden'};
-  const NODE={'200,62':'PV','58,188':'Netz','342,188':'Haus','200,314':'Speicher'};
+  const NAME={[K.solar]:'PV',[K.imported]:'Import',[K.exported]:'Feed-in',[K.batteryOut]:'Discharging',[K.batteryIn]:'Charging'};
+  const NODE={'200,62':'PV','58,188':'Grid','342,188':'House','200,314':'Battery'};
   // Coloured circles and lines as text; a new card per call, several sets of values in a row (hysteresis)
   const flow=(...steps)=>{
     const c=document.createElement('rct-flow');document.body.append(c);
@@ -134,19 +146,19 @@ try{
     return `${nodes.sort().join(' ')} | ${lines.sort().join(' ')}`;
   };
   for(const [name,want,...steps] of [
-    ['Import 9 W stays grey everywhere','Haus:Entladen Speicher:Entladen | Entladen',[0,0,9,300]],
-    ['Import 10 W coloured everywhere','Haus:Bezug Haus:Entladen Netz:Bezug Speicher:Entladen | Bezug Entladen',[0,0,10,300]],
-    ['Import stays coloured at 6 W','Haus:Bezug Haus:Entladen Netz:Bezug Speicher:Entladen | Bezug Entladen',[0,0,10,300],[0,0,6,300]],
-    ['Import turns grey again below 5 W','Haus:Entladen Speicher:Entladen | Entladen',[0,0,10,300],[0,0,4,300]],
-    ['Export 8 W stays grey','Haus:PV PV:PV | PV',[300,200,-8,0]],
-    ['Export and charging','Haus:PV Netz:Einspeisung PV:PV Speicher:Laden | Einspeisung Laden PV',[300,200,-50,-200]],
-    ['PV 9 W stays grey everywhere','Haus:Entladen Speicher:Entladen | Entladen',[5,4,0,300]],
-    ['Battery charges from the grid','Haus:Bezug Netz:Bezug Speicher:Laden | Bezug Bezug',[0,0,500,-200]],
-    ['Battery exports to the grid','Haus:Entladen Netz:Einspeisung Speicher:Entladen | Einspeisung Entladen',[0,0,-100,400]],
-    ['Charging 9.6 W (shown as 10 W) is coloured','Haus:PV PV:PV Speicher:Laden | Laden PV',[300,200,0,-9.6]],
-    ['Charging 9.4 W (shown as 9 W) stays grey','Haus:PV PV:PV | PV',[300,200,0,-9.4]],
-    ['Charging 10 W from two small sources is coloured','Speicher:Laden | ',[6,0,4,-10]],
-    ['Charging 10 W without a measurable source is coloured','Speicher:Laden | ',[0,0,0,-10]],
+    ['Import 9 W stays grey everywhere','Battery:Discharging House:Discharging | Discharging',[0,0,9,300]],
+    ['Import 10 W coloured everywhere','Battery:Discharging Grid:Import House:Discharging House:Import | Discharging Import',[0,0,10,300]],
+    ['Import stays coloured at 6 W','Battery:Discharging Grid:Import House:Discharging House:Import | Discharging Import',[0,0,10,300],[0,0,6,300]],
+    ['Import turns grey again below 5 W','Battery:Discharging House:Discharging | Discharging',[0,0,10,300],[0,0,4,300]],
+    ['Export 8 W stays grey','House:PV PV:PV | PV',[300,200,-8,0]],
+    ['Export and charging','Battery:Charging Grid:Feed-in House:PV PV:PV | Charging Feed-in PV',[300,200,-50,-200]],
+    ['PV 9 W stays grey everywhere','Battery:Discharging House:Discharging | Discharging',[5,4,0,300]],
+    ['Battery charges from the grid','Battery:Charging Grid:Import House:Import | Import Import',[0,0,500,-200]],
+    ['Battery exports to the grid','Battery:Discharging Grid:Feed-in House:Discharging | Discharging Feed-in',[0,0,-100,400]],
+    ['Charging 9.6 W (shown as 10 W) is coloured','Battery:Charging House:PV PV:PV | Charging PV',[300,200,0,-9.6]],
+    ['Charging 9.4 W (shown as 9 W) stays grey','House:PV PV:PV | PV',[300,200,0,-9.4]],
+    ['Charging 10 W from two small sources is coloured','Battery:Charging | ',[6,0,4,-10]],
+    ['Charging 10 W without a measurable source is coloured','Battery:Charging | ',[0,0,0,-10]],
     ['No power: everything grey',' | ',[0,0,0,0]],
     ['No values: everything grey',' | ',[null,null,null,null]]]){
     got=flow(...steps);check('Energy flow: '+name,got===want,got);
@@ -164,34 +176,34 @@ try{
   hm.innerHTML=U.rctUsageHeatmap([['2026-06-01',1,.05,.99,7],['2026-06-08',null,.5,.7,3],['2026-06-22',0,.97,.97,7]],'2026-07-01','2026-06-08');
   const cell=d=>hm.querySelector(`[data-w="${d}"]`);
   check('Heatmap: 4 quarter rows of 14 slots, number in the cell',[...hm.querySelectorAll('.uq')].map(x=>x.textContent).join(' ')==='Q1 Q2 Q3 Q4'
-    &&hm.querySelectorAll('.ucells i').length===56&&cell('2026-06-01')?.textContent==='100'&&cell('2026-06-08')?.textContent==='KW 24');  // no value, no number, only the label of the selection
+    &&hm.querySelectorAll('.ucells i').length===56&&cell('2026-06-01')?.textContent==='100'&&cell('2026-06-08')?.textContent===L('Week 24','KW 24'));  // no value, no number, only the label of the selection
   check('Heatmap: full green, 0 grey, too few days hatched, gap empty',cell('2026-06-01')?.classList.contains('u5')
     &&cell('2026-06-22')?.classList.contains('u0')&&cell('2026-06-08')?.classList.contains('un')&&cell('2026-06-15')?.classList.contains('ue'));
-  check('Heatmap: explanation "Schätzt ab …" not always visible',!/Schätzt ab/.test(hm.textContent));
+  check('Heatmap: explanation not always visible',!hm.textContent.includes(L('Estimates how','Schätzt ab')));
   check('Heatmap: current week marked, no cell for the future',cell('2026-06-29')?.classList.contains('ur')&&!cell('2026-07-06'));
   const head=()=>hm.querySelector('.uinfo').textContent;
   got=head();
-  check('Heatmap: selected week in the header',got==='nur unvollständige Tage'&&cell('2026-06-08').querySelector('.utip')?.textContent==='KW 24'&&!cell('2026-06-01').querySelector('.utip')&&cell('2026-06-08').classList.contains('us'),got);
+  check('Heatmap: selected week in the header',got===L('only incomplete days','nur unvollständige Tage')&&cell('2026-06-08').querySelector('.utip')?.textContent===L('Week 24','KW 24')&&!cell('2026-06-01').querySelector('.utip')&&cell('2026-06-08').classList.contains('us'),got);
   const wd=[[1,3.24,'ok'],[.5,null,'ok'],[null,2,'teil'],[null,null,'kal'],[null,null,'offen'],[0,0,'ok'],[.3,1,'ok']];
   hm.innerHTML=U.rctUsageHeatmap([['2026-06-01',.5,.1,.6,5,1,8,wd]],'2026-06-06','2026-06-01');
   const dc=[...hm.querySelectorAll('.udays i')];
   got=dc.map(i=>i.className+':'+i.textContent).join(' ')+' | '+
     [...hm.querySelectorAll('.udays span')].slice(10).map(s=>s.textContent).join(' ');
   check('Days of the selected week: boxes Mon–Sun, kWh below, future empty, no line with week and date',
-    got==='u5:100 u3:50 un: ue:K ue: u0 ur:0 : | 3,2 – 2,0 – – 0,0 '&&!/KW 23 ·/.test(hm.textContent),got);
+    got===L('u5:100 u3:50 un: ue:C ue: u0 ur:0 : | 3.2 – 2.0 – – 0.0 ','u5:100 u3:50 un: ue:K ue: u0 ur:0 : | 3,2 – 2,0 – – 0,0 ')&&!hm.textContent.includes(L('Week 23 ·','KW 23 ·')),got);
   hm.innerHTML=U.rctUsageHeatmap([['2026-06-01',.5,.1,.6,5,1,8,[[.12,1.68,'offen']]]],'2026-06-02','2026-06-01');
   got=[...hm.querySelectorAll('.udays i')].slice(0,2).map(i=>i.className+':'+i.textContent).join(' ')+' | '+
     [...hm.querySelectorAll('.udays span')].slice(10,12).map(s=>s.textContent).join(' ');
-  check('Days: open phase with provisional value, today without a value empty',got==='u1:12 ue ur: | 1,7 –',got);
+  check('Days: open phase with provisional value, today without a value empty',got===L('u1:12 ue ur: | 1.7 –','u1:12 ue ur: | 1,7 –'),got);
   hm.innerHTML=U.rctUsageHeatmap([['2026-06-01',.5,.1,.6,5,1,8,wd],['2026-06-08',.5,.1,.6,5]],'2026-06-10',null);
-  check('Days without selection: current week',hm.querySelector('.udays span:nth-child(2)')?.textContent==='Mo 8.');
+  check('Days without selection: current week',hm.querySelector('.udays span:nth-child(2)')?.textContent===L('Mo 8','Mo 8.'));
   hm.innerHTML=U.rctUsageHeatmap([['2026-06-01',.5,.1,.6,5,2,17.56]],'2026-07-01','2026-06-01');
-  check('Heatmap: delivered kWh in the header',head()==='Ø je Tag 50 % genutzt · 17,6 kWh geliefert',head());
+  check('Heatmap: delivered kWh in the header',head()===L('Ø 50 % used per day · 17.6 kWh delivered','Ø je Tag 50 % genutzt · 17,6 kWh geliefert'),head());
   hm.innerHTML=U.rctUsageHeatmap([['2026-06-01',null,null,null,0,7,12]],'2026-07-01','2026-06-01');
-  check('Heatmap: kWh even without a valid day',head()==='nur unvollständige Tage · 12,0 kWh geliefert',head());
+  check('Heatmap: kWh even without a valid day',head()===L('only incomplete days · 12.0 kWh delivered','nur unvollständige Tage · 12,0 kWh geliefert'),head());
   hm.innerHTML=U.rctUsageHeatmap([['2026-06-01',.5,.1,.6,5,2]],'2026-07-01','2026-06-01');
   got=head();
-  check('Heatmap: short week summary in the header, without week number and calibration days',got==='Ø je Tag 50 % genutzt',got);
+  check('Heatmap: short week summary in the header, without week number and calibration days',got===L('Ø 50 % used per day','Ø je Tag 50 % genutzt'),got);
   const two=[['2025-12-29',.5,.1,.6,7]];
   hm.innerHTML=U.rctUsageHeatmap(two,'2027-01-04',null);
   const yb=d=>hm.querySelector(`[data-uyear="${d}"]`);
@@ -206,11 +218,11 @@ try{
   check('Heatmap: year outside the data is clamped',hm.querySelector('.uyears b').textContent==='2026');
   hm.innerHTML=U.rctUsageHeatmap(two,'2027-01-04','2025-12-29',2026,0);
   check('Heatmap: legend explains the colour in a label, header stays',hm.querySelectorAll('.ulegend [data-l]').length===6
-    &&hm.querySelector('.ulegend .utip')?.textContent==='Ø 0 % je Tag: stand still, immer voll oder leer'&&head()==='Ø je Tag 50 % genutzt'&&hm.querySelector('.ulegend .u0').classList.contains('us'),head());
+    &&hm.querySelector('.ulegend .utip')?.textContent===L('Ø 0 % per day: idle, always full or empty','Ø 0 % je Tag: stand still, immer voll oder leer')&&head()===L('Ø 50 % used per day','Ø je Tag 50 % genutzt')&&hm.querySelector('.ulegend .u0').classList.contains('us'),head());
   hm.innerHTML=U.rctUsageHeatmap(two,'2027-01-04',null,2026,null,true);
-  check('Heatmap: "?" shows "Schätzt ab …" in bold at the top, the calculation below',hm.querySelector('.uhelpbox')?.firstElementChild?.tagName==='B'
-    &&/^Schätzt ab, wie gut der Speicher genutzt wurde\. Je grüner, desto besser/.test(hm.querySelector('.uhelpbox b').textContent)
-    &&hm.querySelector('.uhelp.on')&&/52 % → am Morgen 7 % ergibt 50 %/.test(hm.querySelector('.uhelpbox')?.textContent)
+  check('Heatmap: "?" shows the purpose in bold at the top, the calculation below',hm.querySelector('.uhelpbox')?.firstElementChild?.tagName==='B'
+    &&hm.querySelector('.uhelpbox b').textContent.startsWith(L('Estimates how well the battery was used. The greener, the better','Schätzt ab, wie gut der Speicher genutzt wurde. Je grüner, desto besser'))
+    &&hm.querySelector('.uhelp.on')&&hm.querySelector('.uhelpbox')?.textContent.includes(L('52 % → 7 % in the morning gives 50 %','52 % → am Morgen 7 % ergibt 50 %'))
     &&!U.rctUsageHeatmap(two,'2027-01-04',null,2026).includes('uhelpbox'));
   { // Legend stays in place when the label appears (same CSS as the technical view)
     const css=(await (await fetch('/web/rct-app.js')).text()).match(/const TECH_CSS=`([^`]*)`/)[1],box=document.createElement('div');

@@ -1,19 +1,19 @@
 /*
- * rct-energy-compare.js · Karten rct-energy-compare (Balken) und rct-autarky.
- *  - Datenquelle: card.source = {latest, daily(start, end, ids)} (siehe rct-app.js).
- *    latest: {zähler: {value, unit}} aus /api/latest; daily: {zähler: [{start, change}]} in kWh aus /api/energy/daily.
- *  - `entity` in der Konfiguration ist der Name eines Gesamtzählers in der DB (z. B. pv_total, load_total),
- *    Jahres-/Monatszähler entstehen daraus durch Ersetzen von _total (pv_a_total -> pv_a_year).
- *  - Archiv: portal_data_url liefert Tages-/Monats-/Jahreswerte aus dem WR-Archiv
- *    (/api/archive, gleiches Format wie die frühere Portal-Datei); Tageswerte über archive_entity.
- *  - drill: true in der Konfiguration erlaubt den Sprung vom Balken in die nächste Ebene (Alle Jahre → Jahr → Monat → Tag).
- *    Der Tag meldet sich als Ereignis „rct-open-day“ {date, from}; die Seite öffnet dann die Bilanz (rct-app.js).
- *  - compare_previous: true in der Konfiguration zeigt in den Kacheln den Vorjahreswert und die Abweichung in %
- *    (Jahr: Monate und Jahressumme, Alle Jahre: Jahre).
+ * rct-energy-compare.js · Cards rct-energy-compare (bars) and rct-autarky.
+ *  - Data source: card.source = {latest, daily(start, end, ids)} (see rct-app.js).
+ *    latest: {counter: {value, unit}} from /api/latest; daily: {counter: [{start, change}]} in kWh from /api/energy/daily.
+ *  - `entity` in the configuration is the name of a total counter in the DB (e.g. pv_total, load_total),
+ *    yearly/monthly counters are derived from it by replacing _total (pv_a_total -> pv_a_year).
+ *  - Archive: portal_data_url returns daily/monthly/yearly values from the inverter archive
+ *    (/api/archive, same format as the former portal file); daily values via archive_entity.
+ *  - drill: true in the configuration allows jumping from a bar to the next level (all years → year → month → day).
+ *    The day is reported as the event "rct-open-day" {date, from}; the page then opens the balance (rct-app.js).
+ *  - compare_previous: true in the configuration shows the previous year's value and the deviation in % in the tiles
+ *    (year: months and yearly total, all years: years).
  */
-// Gemeinsame Bausteine mit demselben ?v=… laden wie diese Datei, damit der Cache-Buster aus index.html
-// auch für importierte Dateien gilt (ein statisches import hätte keinen Versionsparameter).
-const {RCT_COLORS,RCT_TILE_CSS,rctTiles,rctPinch,rctDoubleTap,rctEscape,rctDayKey,rctDateForKey,rctSyncScroll,rctMenu,RCT_UP_CSS}=await import(new URL('./rct-shared.js'+new URL(import.meta.url).search,import.meta.url));
+// Load the shared building blocks with the same ?v=… as this file, so the cache buster from index.html also
+// applies to imported files (a static import would have no version parameter).
+const {RCT_COLORS,RCT_TILE_CSS,rctTiles,rctPinch,rctDoubleTap,rctEscape,rctDayKey,rctDateForKey,rctSyncScroll,rctMenu,RCT_UP_CSS,t,LOCALE}=await import(new URL('./rct-shared.js'+new URL(import.meta.url).search,import.meta.url));
 
 /* RCT calendar comparison with fixed-pixel SVG bars; no chart-library sizing. */
 class RctEnergyCompare extends HTMLElement {
@@ -28,18 +28,18 @@ class RctEnergyCompare extends HTMLElement {
       if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
       return r.json();
     }).then(data => {
-      if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error(`${url}: kein JSON-Objekt`);
+      if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error(`${url}: no JSON object`);
       return data;
     });
     cache.set(url, {time: Date.now(), promise});
     promise.catch(() => { if (cache.get(url)?.promise === promise) cache.delete(url); });
     return promise;
   }
-  // Vergleich mit dem Vorjahr: nur in den Ansichten Jahr und Alle Jahre
+  // comparison with the previous year: only in the views year and all years
   _comparing() { return !!this._config?.compare_previous && (this._period === "year" || this._period === "all"); }
-  // Wert des Monats (month 0..11) in Jahr year als Vergleich für das Folgejahr; null, wenn kein fairer Vergleich möglich ist.
-  // Läuft derselbe Monat im Folgejahr gerade, zählen nur die Tage bis zum heutigen Datum (alle müssen vorhanden sein).
-  // Der Monat der Inbetriebnahme zählt nur, wenn er vollständig ist. days: Tageswerte der Reihe.
+  // value of the month (month 0..11) in year `year` as comparison for the following year; null if no fair comparison is possible.
+  // If the same month is running in the following year, only the days up to today's date count (all must be present).
+  // The month of commissioning only counts if it is complete. days: daily values of the series.
   static previousMonth(key, days, months, year, month, now) {
     const running = year + 1 === now.getFullYear();
     if (running && month > now.getMonth()) return null;
@@ -53,8 +53,8 @@ class RctEnergyCompare extends HTMLElement {
     if (stored !== undefined && stored !== null && Number.isFinite(Number(stored))) return Number(stored);
     return complete ? sum() : null;
   }
-  // Wert des Jahres year als Vergleich für das Folgejahr: im laufenden Folgejahr bis zum heutigen Datum, sonst das ganze
-  // Jahr; null, wenn ein Monat fehlt (z. B. Jahr der Inbetriebnahme).
+  // value of year `year` as comparison for the following year: in the running following year up to today's date, otherwise
+  // the whole year; null if a month is missing (e.g. year of commissioning).
   static previousYear(key, days, months, years, year, now) {
     const running = year + 1 === now.getFullYear();
     let total = 0;
@@ -66,16 +66,16 @@ class RctEnergyCompare extends HTMLElement {
     const stored = years?.[year]?.[key];
     return !running && stored !== undefined && stored !== null && Number.isFinite(Number(stored)) ? Number(stored) : total;
   }
-  // Abweichung zum Vorjahr als Text („+8 %“); leer ohne Vergleichswert
+  // deviation from the previous year as text ("+8 %"); empty without a comparison value
   static deltaText(value, previous) {
     if (!Number.isFinite(value) || !Number.isFinite(previous) || previous <= 0) return "";
     const p = Math.round((value / previous - 1) * 100);
-    return `${p > 0 ? "+" : p < 0 ? "−" : "±"}${Math.abs(p).toLocaleString("de-DE")} %`;
+    return `${p > 0 ? "+" : p < 0 ? "−" : "±"}${Math.abs(p).toLocaleString(LOCALE)} %`;
   }
-  // Vergleichszeile einer Kachel (rctTiles: previous); null in Ansichten ohne Vergleich
+  // comparison line of a tile (rctTiles: previous); null in views without comparison
   _previousLine(value, previous) {
     if (!this._comparing()) return null;
-    return {text: `Vorjahr ${Number.isFinite(previous) ? this._format(previous) : "–"}`, delta: RctEnergyCompare.deltaText(value, previous)};
+    return {text: `${t("Previous year")} ${Number.isFinite(previous) ? this._format(previous) : "–"}`, delta: RctEnergyCompare.deltaText(value, previous)};
   }
   static range(period, anchor) {
     const start = new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate());
@@ -89,30 +89,30 @@ class RctEnergyCompare extends HTMLElement {
     return {start, end};
   }
   setConfig(config) {
-    if (!Array.isArray(config.series) || !config.series.length) throw new Error("series fehlt");
+    if (!Array.isArray(config.series) || !config.series.length) throw new Error("series missing");
     this._config = config;
-    this._barZoom = 1; // Multiplikator zur responsiven Einpassung
+    this._barZoom = 1; // multiplier for responsive fitting
     this._period = RctEnergyCompare.periods.includes(config.default_period) ? config.default_period : "week";
     this._anchor = new Date();
     if (!this._root) { this._root = this.attachShadow({mode: "open"}); if (config.drill) this._bindDrill(); }
     this._render();
   }
-  // Datenquelle setzen; lädt das Diagramm, falls noch keins da ist.
+  // set the data source; loads the chart if there is none yet.
   set source(src) {
     this._src = src;
     if (!this._hasChart && this._root) this._loadData(this._root.querySelector(".chart"), this._generation);
   }
   connectedCallback() {
     if(typeof ResizeObserver!=='undefined'){
-      // Versteckt (Ansicht gewechselt, Breite 0) nicht zeichnen. Beim Wiederzeigen hat der Browser die Scrollposition
-      // vergessen: gemerkten Ausschnitt (_barView) wiederherstellen, auch nach neuer Breite.
+      // do not draw while hidden (view switched, width 0). When shown again the browser has forgotten the scroll position:
+      // restore the remembered section (_barView), also after a new width.
       this._resizeObserver ||= new ResizeObserver(()=>{const width=this.clientWidth;if(!width){this._barHidden=true;return;}if(width!==this._barWidth){this._barWidth=width;this._drawBars();}this._restoreBarView();this._barHidden=false;});
       this._resizeObserver.observe(this);
     }
     this._day = new Date().toDateString();
     this._lastYearsRefresh = Date.now();
     this._timer ||= setInterval(() => this._refresh(), 30000);
-    // Zurück in den Tab bzw. in die Ansicht: Überfälliges gleich nachholen statt bis zum nächsten Takt zu warten
+    // back in the tab or the view: catch up at once instead of waiting for the next tick
     if (!this._onShow) {
       this._onShow = () => setTimeout(() => this._refresh(), 0);
       document.addEventListener("visibilitychange", this._onShow); window.addEventListener("hashchange", this._onShow);
@@ -122,8 +122,8 @@ class RctEnergyCompare extends HTMLElement {
     clearInterval(this._timer); this._timer = null; this._resizeObserver?.disconnect();
     if (this._onShow) { document.removeEventListener("visibilitychange", this._onShow); window.removeEventListener("hashchange", this._onShow); this._onShow = null; }
   }
-  // Stilles Aktualisieren (alle 5 min, bei Tageswechsel, nach einem Fehler bald). Nur sichtbar: Ein Tab im Hintergrund soll
-  // die Datenbank nicht beschäftigen. Nicht bei offenem Datumsfeld: Neuzeichnen würde die Eingabe abbrechen.
+  // silent update (every 5 min, on a day change, soon after an error). Only when visible: a tab in the background should
+  // not keep the database busy. Not with an open date field: redrawing would abort the input.
   _refresh() {
     const day = new Date().toDateString(), newDay = day !== this._day;
     if (!newDay && Date.now() - this._lastYearsRefresh <= (this._failed ? 25000 : 300000)) return;
@@ -131,7 +131,7 @@ class RctEnergyCompare extends HTMLElement {
     this._lastYearsRefresh = Date.now();
     this._day = day;
     if (this._current) this._anchor = new Date();
-    // Auswahl und Ausschnitt behalten; nach einem Tageswechsel gilt wieder der neueste Balken
+    // keep selection and section; after a day change the newest bar applies again
     const selected = newDay ? null : this._selGroup, view = newDay ? undefined : this._barView;
     this._render();
     this._selGroup = selected; this._barView = view;
@@ -149,7 +149,7 @@ class RctEnergyCompare extends HTMLElement {
     const period = this._period, pad = n => String(n).padStart(2, "0");
     const {start} = RctEnergyCompare.range(period, this._anchor);
     const now = new Date(), input = document.createElement("input");
-    input.setAttribute("aria-label", "Datum auswählen");
+    input.setAttribute("aria-label", t("Choose date"));
     if (period === "week") { input.type = "date"; input.value = rctDayKey(start); input.max = rctDayKey(now); }
     else if (period === "month") { input.type = "month"; input.value = `${start.getFullYear()}-${pad(start.getMonth() + 1)}`; input.max = `${now.getFullYear()}-${pad(now.getMonth() + 1)}`; }
     else { input.type = "number"; input.value = String(start.getFullYear()); input.min = "1970"; input.max = String(now.getFullYear()); input.step = "1"; }
@@ -164,7 +164,7 @@ class RctEnergyCompare extends HTMLElement {
       if (date && !isNaN(date) && date.getFullYear() >= 1970 && date <= now) this._anchor = date;
       this._render();
     };
-    // Datum/Monat: kurz warten, damit manuelles Tippen nicht nach der ersten Ziffer abgeschlossen wird.
+    // date/month: wait briefly so manual typing is not committed after the first digit.
     if (period !== "year") input.onchange = () => { clearTimeout(timer); timer = setTimeout(commit, 700); };
     input.onblur = commit;
     input.onkeydown = e => {
@@ -182,19 +182,19 @@ class RctEnergyCompare extends HTMLElement {
     const currentStart = RctEnergyCompare.range(this._period, now).start;
     this._current = start.getTime() === currentStart.getTime();
     const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const format = new Intl.DateTimeFormat("de-DE", {day:"2-digit", month:"2-digit", year:"numeric"});
+    const format = new Intl.DateTimeFormat(LOCALE, {day:"2-digit", month:"2-digit", year:"numeric"});
     const last = new Date(end); last.setDate(last.getDate() - 1);
-    const label = this._period === "all" ? "Alle verfügbaren Jahre" : this._period === "week" ? `${format.format(start)} – ${format.format(last)}`
-      : this._period === "month" ? new Intl.DateTimeFormat("de-DE", {month:"long", year:"numeric"}).format(start)
+    const label = this._period === "all" ? t("All available years") : this._period === "week" ? `${format.format(start)} – ${format.format(last)}`
+      : this._period === "month" ? new Intl.DateTimeFormat(LOCALE, {month:"long", year:"numeric"}).format(start)
       : String(start.getFullYear());
     this._label = label;
-    // Bisher Gezeichnetes merken: bleibt stehen, bis die neuen Werte da sind (laufende Zeiträume werden
-    // jedes Mal frisch geholt, sonst blinkt die Karte beim Blättern kurz leer bzw. mit der Ladeanzeige)
+    // remember what was drawn so far: it stays until the new values are there (running periods are fetched fresh
+    // every time, otherwise the card would briefly flash empty or with the loading text when paging)
     const old=this._hasChart&&this._root.querySelector(".chart");
     const stale=old&&old.childNodes.length?{chart:old.innerHTML,css:old.style.cssText,
       yaxis:this._root.querySelector(".sbox .yaxis")?.outerHTML||"",summary:this._root.querySelector(".summary")?.outerHTML||""}:null;
     const parent=this._drilled&&this._parent();
-    const up=parent?`<button class="up" aria-label="Zurück zu ${rctEscape(parent.name)}">‹ ${rctEscape(parent.name)}</button>`:"";
+    const up=parent?`<button class="up" aria-label="${rctEscape(t("Back to {name}",{name:parent.name}))}">‹ ${rctEscape(parent.name)}</button>`:"";
     this._want=null;this._hasChart = false;this._plotState=null;this._selGroup=null;
     this._root.innerHTML = `<style>
       :host{display:block;min-width:0;max-width:100%}
@@ -229,11 +229,11 @@ class RctEnergyCompare extends HTMLElement {
       button.active{background:var(--primary-color);color:var(--text-primary-color,#fff)}
       button:disabled{opacity:.35;cursor:default}
       .label{flex:1;text-align:center;min-width:110px;font-size:13px;font-weight:400}
-    </style><div class="controls"><div class="left">${up}<div class="periods"></div></div><div class="navigation date-nav"><button class="prev" aria-label="Vorheriger Zeitraum">◀</button><span class="label"></span><button class="next" aria-label="Nächster Zeitraum">▶</button><button class="current">Heute</button></div></div>`+
-    `<div class="sbox" style="position:relative"><div class="scroller" tabindex="0" aria-label="Diagramm, horizontal scrollbar"><div class="chart"></div></div></div>`+
+    </style><div class="controls"><div class="left">${up}<div class="periods"></div></div><div class="navigation date-nav"><button class="prev" aria-label="${t("Previous period")}">◀</button><span class="label"></span><button class="next" aria-label="${t("Next period")}">▶</button><button class="current">${t("Today")}</button></div></div>`+
+    `<div class="sbox" style="position:relative"><div class="scroller" tabindex="0" aria-label="${t("Chart, horizontally scrollable")}"><div class="chart"></div></div></div>`+
     `<div class="detail tileset" aria-live="polite" hidden></div>`+
     `<div class="summary tileset"></div>`;
-    const names = {week:"Woche",month:"Monat",year:"Jahr",all:"Alle Jahre"};
+    const names = {week:t("Week"),month:t("Month"),year:t("Year"),all:t("All years")};
     for (const period of RctEnergyCompare.periods) {
       const b = document.createElement("button");
       b.textContent = names[period]; b.className = period === this._period ? "active" : "";
@@ -244,7 +244,7 @@ class RctEnergyCompare extends HTMLElement {
     const labelEl = this._root.querySelector(".label");
     labelEl.textContent = label;
     if (this._period !== "all") {
-      labelEl.classList.add("pickable"); labelEl.title = "Datum auswählen"; labelEl.tabIndex = 0; labelEl.setAttribute("role", "button");
+      labelEl.classList.add("pickable"); labelEl.title = t("Choose date"); labelEl.tabIndex = 0; labelEl.setAttribute("role", "button");
       labelEl.onclick = () => this._pickDate(labelEl);
       labelEl.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); this._pickDate(labelEl); } };
     }
@@ -260,10 +260,10 @@ class RctEnergyCompare extends HTMLElement {
       mount.innerHTML=stale.chart;mount.style.cssText=stale.css;mount.dataset.stale="1";
       if(stale.yaxis)this._root.querySelector(".sbox").insertAdjacentHTML("beforeend",stale.yaxis);
       if(stale.summary)this._root.querySelector(".summary").outerHTML=stale.summary;
-      // erst bei spürbarer Wartezeit abblenden, damit Zwischengespeichertes ohne Flackern wechselt
+      // only dim after a noticeable wait so cached content switches without flicker
       setTimeout(()=>{if(generation===this._generation&&mount.dataset.stale)mount.classList.add("stale");},250);
     }
-    // Mausrad: zoomt das Balkendiagramm um die Stelle unter dem Mauszeiger (am Rand der Stufen scrollt die Seite normal; Umschalt+Rad = seitlich schieben)
+    // mouse wheel: zooms the bar chart around the position under the pointer (at the edge of the levels the page scrolls normally; shift+wheel = move sideways)
     const wheelScroller=this._root.querySelector(".scroller");
     wheelScroller.addEventListener("wheel",e=>{
       if(!e.deltaY||e.shiftKey||!this._plotState||this._rings)return;
@@ -278,16 +278,16 @@ class RctEnergyCompare extends HTMLElement {
         const w=this._wheelB;this._wheelRaf=null;this._wheelB=null;if(!w||!this._plotState)return;
         this._barZoom=Math.round(w.z*1000)/1000;this._drawBars();
         const nw=this._root.querySelector(".chart").offsetWidth;
-        // Breite = 80 px fester Rand + zoomabhängiger Teil; der Inhalt beginnt 64 px vom linken Rand
+        // width = 80 px fixed margin + zoom-dependent part; the content starts 64 px from the left edge
         wheelScroller.scrollLeft=Math.max(0,64+(w.x-64)*((nw-80)/Math.max(1,w.w-80))-w.mx);
       });
     },{passive:false});
-    // Bis die neuen Balken stehen, keinen Ausschnitt merken (_barHold): Der Scroller steht vorübergehend auf 0
+    // do not remember a section until the new bars are drawn (_barHold): the scroller is temporarily at 0
     this._root.querySelector(".scroller").scrollLeft = 0;this._barView=undefined;this._barHold=true;
     wheelScroller.addEventListener("scroll",()=>this._saveBarView(),{passive:true});
     this._loadData(mount,generation);
   }
-  // Mitte des sichtbaren Ausschnitts als Balkenposition (Gruppe, mit Nachkomma), unabhängig von Zoom und Breite
+  // centre of the visible section as bar position (group, with fraction), independent of zoom and width
   _barGeo(){const sc=this._root?.querySelector(".scroller"),svg=sc?.querySelector(".chart svg"),gw=Number(svg?.dataset.gw);
     return sc&&sc.clientWidth>0&&gw>0?{sc,gw,left:Number(svg.dataset.left)||0}:null;}
   _saveBarView(){const g=!this._barHold&&!this._barHidden&&this._barGeo();if(g)this._barView=(g.sc.scrollLeft+(g.left+g.sc.clientWidth)/2-g.left)/g.gw;}
@@ -300,15 +300,15 @@ class RctEnergyCompare extends HTMLElement {
     const natural=RctEnergyCompare.plotMarkup(d.rows,d.boundaries,d.end,d.period,false);
     const available=this._root.querySelector('.scroller').clientWidth||this.clientWidth||natural.width;
     const desired=RctEnergyCompare.barScale(natural.width,available,d.period,natural.left+16)*(this._barZoom??1);
-    // Mindestens 6 px je Balken, sonst seitlich scrollen; fehlt nur wenig, lieber etwas schmaler als ein angeschnittener Rand
+    // at least 6 px per bar, otherwise scroll sideways; if only a little is missing, rather slightly narrower than a clipped edge
     const least=6/(d.period==="month"?6.426:d.period==="week"?11.016:9.18),scale=desired>=least*.85?desired:least;
     const plot=scale===1?natural:RctEnergyCompare.plotMarkup(d.rows,d.boundaries,d.end,d.period,false,scale);
     mount.style.minWidth='0';mount.style.width=plot.width+'px';mount.innerHTML=plot.svg;
-    // y-Achse bleibt beim seitlichen Schieben stehen (eigene Ebene, die am linken Rand klebt)
+    // the y axis stays when moving sideways (own layer sticking to the left edge)
     const sbox=this._root.querySelector('.sbox');let yax=sbox.querySelector('.yaxis');
     if(!yax){yax=document.createElement('div');yax.className='yaxis';yax.style.cssText='position:absolute;left:1px;top:1px;z-index:2;overflow:visible;pointer-events:none';sbox.appendChild(yax);}
-    // Rechts 5px Innenabstand wie in Verlauf/Bilanz: fester Streifen in Kartenfarbe; 12px breit mit Rundung
-    // des Rahmens, aber nur die rechten 5px gefüllt, damit die Ecke exakt passt.
+    // 5px padding on the right as in history/balance: fixed strip in card colour; 12px wide with the rounding of the
+    // frame, but only the right 5px filled so the corner fits exactly.
     if(!sbox.querySelector('.rpad')){const rp=document.createElement('div');rp.className='rpad';rp.style.cssText='position:absolute;right:1px;top:1px;bottom:1px;width:12px;z-index:2;pointer-events:none;border-radius:0 11px 11px 0;background:linear-gradient(to right,transparent 7px,var(--card-background-color) 7px)';sbox.appendChild(rp);}
     yax.style.width=plot.left+'px';yax.style.height=plot.height+'px';
     yax.innerHTML=`<svg xmlns="http://www.w3.org/2000/svg" width="${plot.left}" height="${plot.height}" style="display:block;position:absolute;left:0;top:0;max-width:none"><path d="M11,0H${plot.left}V${plot.height}H11A11,11 0 0 1 0,${plot.height-11}V11A11,11 0 0 1 11,0Z" fill="var(--card-background-color, #ffffff)"/><g font-family="Arial,sans-serif" fill="var(--primary-text-color, #888888)" font-size="13">${plot.axis}</g></svg>`;
@@ -328,7 +328,7 @@ class RctEnergyCompare extends HTMLElement {
   }
   static plotMarkup(rows,boundaries,end,period,dark,scale=1) {
     const esc=rctEscape;
-    // Rand unten je Zeitraum nur so groß wie die Beschriftung: Woche 2 Zeilen, Monat schräg, Jahr ggf. "x/y Tage", Gesamt 1 Zeile
+    // bottom margin per period only as large as the labels: week 2 lines, month slanted, year possibly "x/y days", all 1 line
     let left=64;const top=24,plotHeight=360,bottom=period==="month"?60:period==="week"?58:period==="year"?56:40;
     const barWidth=(period==="month"?6.426:period==="week"?11.016:9.18)*scale,barGap=0,groupGap=10.584*scale;
     const clusterWidth=rows.length*barWidth+Math.max(0,rows.length-1)*barGap;
@@ -340,20 +340,20 @@ class RctEnergyCompare extends HTMLElement {
     if(hi===lo)hi=1;
     const raw=(hi-lo)/5,power=10**Math.floor(Math.log10(raw));
     const step=[1,2,5,10].map(n=>n*power).find(n=>n>=raw)||10*power;
-    // Achsenenden nicht auf ganze Schritte, sondern fein (zwei signifikante Stellen, z. B. 23 statt 25 kWh)
-    // runden, damit die Diagrammhöhe maximal genutzt wird – analog zu den 100-W-Enden in rctAxis.
+    // round the axis ends finely (two significant digits, e.g. 23 instead of 25 kWh) rather than to whole steps,
+    // so the chart height is used fully – like the 100 W ends in rctAxis.
     const unit=10**Math.floor(Math.log10(Math.max(Math.abs(lo),Math.abs(hi))))/10;
     lo=Math.floor(lo/unit+1e-9)*unit;hi=Math.ceil(hi/unit-1e-9)*unit;
-    // Teilstriche auf runden Schritten; die Enden zusätzlich, sofern sie nicht zu dicht an einem Teilstrich liegen.
+    // ticks on round steps; the ends too, unless they are too close to a tick.
     const ticks=[];for(let v=Math.ceil(lo/step)*step;v<=hi+step/1e6;v+=step)ticks.push(Math.abs(v)<step/1e6?0:v);
     for(const e of [lo,hi])if(ticks.every(v=>Math.abs(v-e)>=step*.4))ticks.push(e);
     const y=v=>top+(hi-v)/(hi-lo)*plotHeight;
-    const fmt=new Intl.NumberFormat("de-DE",{maximumFractionDigits:2});
+    const fmt=new Intl.NumberFormat(LOCALE,{maximumFractionDigits:2});
     const mwh=Math.max(...ticks.map(Math.abs))>=1000,unitLabel=mwh?"MWh":"kWh",af=v=>fmt.format(mwh?v/1000:v);
     const tw=t=>{try{const c=RctEnergyCompare._twc||(RctEnergyCompare._twc=document.createElement("canvas").getContext("2d"));c.font="13px Arial,sans-serif";return c.measureText(t).width;}catch(e){return t.length*7.3;}};
-    // Zahl endet 9px vor der Achse, links 7px Luft; die Einheit oben links (ab x=5) muss ebenfalls hineinpassen
+    // number ends 9px before the axis, 7px space on the left; the unit at the top left (from x=5) must fit too
     left=Math.ceil(Math.max(tw(unitLabel)-8,...ticks.map(v=>tw(af(v)))))+16;width=left+boundaries.length*groupWidth+16;
-    let svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" style="width:${width}px;height:${height}px;max-width:none" role="img" aria-label="Energievergleich in kWh" data-left="${left}" data-gw="${groupWidth}" data-n="${boundaries.length}"><rect width="${width}" height="${height}" fill="${bg}"/><g font-family="Arial,sans-serif" fill="${fg}" font-size="13"><text x="5" y="13">${unitLabel}</text>`;
+    let svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" style="width:${width}px;height:${height}px;max-width:none" role="img" aria-label="${t("Energy comparison in kWh")}" data-left="${left}" data-gw="${groupWidth}" data-n="${boundaries.length}"><rect width="${width}" height="${height}" fill="${bg}"/><g font-family="Arial,sans-serif" fill="${fg}" font-size="13"><text x="5" y="13">${unitLabel}</text>`;
     let axis=`<text x="5" y="13">${unitLabel}</text>`;
     for(const v of ticks){const yy=y(v);svg+=`<line x1="${left}" y1="${yy}" x2="${width-16}" y2="${yy}" stroke="${line}" stroke-opacity="${Math.abs(v)<step/100?0.65:0.16}"/><text x="${left-9}" y="${yy+4}" text-anchor="end">${esc(af(v))}</text>`;axis+=`<text x="${left-9}" y="${yy+4}" text-anchor="end">${esc(af(v))}</text>`;}
     const maps=rows.map(s=>new Map(s.rows.map(r=>[Number(r.start),r])));
@@ -362,16 +362,16 @@ class RctEnergyCompare extends HTMLElement {
       if(i%2===0)svg+=`<rect x="${gx}" y="${top}" width="${groupWidth}" height="${plotHeight}" fill="${fg}" fill-opacity="0.045"/>`;
 
       svg+=`<rect class="group-band" data-group="${i}" x="${gx}" y="${top}" width="${groupWidth}" height="${plotHeight}"/>`;
-      // Auswahlmarke: kleiner Strich direkt unter der Nulllinie der gewählten Gruppe
+      // selection mark: small stroke directly below the zero line of the chosen group
       svg+=`<rect class="group-mark" data-group="${i}" x="${gx+groupWidth*.15}" y="${top+plotHeight+4}" width="${groupWidth*.7}" height="3" rx="1.5"/>`;
       let present=false;
       rows.forEach((s,j)=>{
         if(!maps[j].has(x))return;
         present=true;const point=maps[j].get(x),value=Number(point.change),xx=gx+groupGap/2+j*(barWidth+barGap),yy=Math.min(y(value),y(0)),hh=Math.abs(y(value)-y(0));
         const date=new Date(x);
-        const dateLabel=period==="all"?String(date.getFullYear()):new Intl.DateTimeFormat("de-DE",period==="year"?{month:"long",year:"numeric"}:{day:"2-digit",month:"2-digit",year:"numeric"}).format(date);
+        const dateLabel=period==="all"?String(date.getFullYear()):new Intl.DateTimeFormat(LOCALE,period==="year"?{month:"long",year:"numeric"}:{day:"2-digit",month:"2-digit",year:"numeric"}).format(date);
         const ab=Number.isFinite(point.splitRatio)?`\nString A: ${fmt.format(value*point.splitRatio)} kWh\nString B: ${fmt.format(value*(1-point.splitRatio))} kWh`:"";
-        const tip=`${dateLabel}\n${s.name}: ${fmt.format(value)} kWh${Number.isFinite(point.previous)?`\nVorjahr: ${fmt.format(point.previous)} kWh ${RctEnergyCompare.deltaText(value,point.previous)}`:""}${ab}${point.note?"\n"+point.note:""}`;
+        const tip=`${dateLabel}\n${s.name}: ${fmt.format(value)} kWh${Number.isFinite(point.previous)?`\n${t("Previous year")}: ${fmt.format(point.previous)} kWh ${RctEnergyCompare.deltaText(value,point.previous)}`:""}${ab}${point.note?"\n"+point.note:""}`;
         let fill=esc(RctEnergyCompare.metricColor(s)||s.color||'#888888');
         if(Number.isFinite(point.splitRatio)&&value>0){
           const id=`pv-split-${i}-${j}`,boundary=(1-Math.max(0,Math.min(1,point.splitRatio)))*100;
@@ -380,14 +380,14 @@ class RctEnergyCompare extends HTMLElement {
         }
         svg+=`<rect class="energy-bar" data-group="${i}" tabindex="0" role="img" aria-label="${esc(tip)}" x="${xx}" y="${yy}" width="${barWidth}" height="${Math.max(value===0?0:1,hh)}" fill="${fill}" stroke="none" rx="0"/>`;
       });
-      const date=new Date(x),label=period==="all"?String(date.getFullYear()):new Intl.DateTimeFormat("de-DE",period==="year"?{month:"short"}:period==="week"?{weekday:"short"}:{day:"2-digit",month:"2-digit"}).format(date);
+      const date=new Date(x),label=period==="all"?String(date.getFullYear()):new Intl.DateTimeFormat(LOCALE,period==="year"?{month:"short"}:period==="week"?{weekday:"short"}:{day:"2-digit",month:"2-digit"}).format(date);
       const center=gx+groupWidth/2;
       svg+=`<text class="group-label" data-group="${i}" x="${center}" y="${top+plotHeight+30}" text-anchor="${period==="month"?"end":"middle"}" font-size="11" font-weight="400" ${period==="month"?`transform="rotate(-45 ${center} ${top+plotHeight+30})"`:""}>${esc(label)}</text>`;
-      if(period==="week")svg+=`<text class="group-label" data-group="${i}" x="${center}" y="${top+plotHeight+50}" text-anchor="middle">${esc(new Intl.DateTimeFormat("de-DE",{day:"2-digit",month:"2-digit"}).format(date))}</text>`;
+      if(period==="week")svg+=`<text class="group-label" data-group="${i}" x="${center}" y="${top+plotHeight+50}" text-anchor="middle">${esc(new Intl.DateTimeFormat(LOCALE,{day:"2-digit",month:"2-digit"}).format(date))}</text>`;
       if(period==="year" && present){
         const points=maps.map(m=>m.get(x)).filter(Boolean);
         const partial=points.filter(p=>p.partial);
-        if(partial.length){const p=partial[0];svg+=`<text x="${center}" y="${top+plotHeight+49}" text-anchor="middle" fill-opacity="0.75" font-size="11">${p.days}/${p.expected} Tage</text>`;}
+        if(partial.length){const p=partial[0];svg+=`<text x="${center}" y="${top+plotHeight+49}" text-anchor="middle" fill-opacity="0.75" font-size="11">${t("{a}/{b} days",{a:p.days,b:p.expected})}</text>`;}
       }
 
     });
@@ -396,7 +396,7 @@ class RctEnergyCompare extends HTMLElement {
   }
   static mergeDays(live, archive) {
     const byDay = new Map();
-    for (const [list,source] of [[live,"Logger"],[archive,"WR-Archiv"]]) {
+    for (const [list,source] of [[live,"Logger"],[archive,t("inverter archive")]]) {
       for (const row of RctEnergyCompare.validRows(list)) {
         const key=rctDayKey(row.start);
         byDay.set(key,{...row,start:rctDateForKey(key).getTime(),source});
@@ -404,8 +404,8 @@ class RctEnergyCompare extends HTMLElement {
     }
     return [...byDay.values()].sort((a,b)=>a.start-b.start);
   }
-  // Kacheln (rctTiles) mit der Tagesenergie eines Tages für die Bilanz: gleiche Reihen, Farben und Werte wie die Statistik.
-  // config wie setConfig (series, self_consumption, pv_split); Tag ohne Werte: Kacheln mit „–“.
+  // tiles (rctTiles) with the daily energy of one day for the balance: same series, colours and values as the statistics.
+  // config like setConfig (series, self_consumption, pv_split); day without values: tiles with "–".
   static async dayTiles(src, day, config) {
     const start=new Date(day.getFullYear(),day.getMonth(),day.getDate()),end=new Date(day.getFullYear(),day.getMonth(),day.getDate()+1);
     const own=config.self_consumption,split=config.pv_split,wr=id=>"wr:"+id;
@@ -414,12 +414,12 @@ class RctEnergyCompare extends HTMLElement {
     if(split)for(const id of [split.a_entity,split.b_entity])ids.push(id,wr(id));
     const data=await src.daily(start,end,[...new Set(ids.filter(Boolean))]);
     const value=(live,archive)=>{const r=RctEnergyCompare.mergeDays(live,archive).find(r=>r.start===start.getTime());return r?Number(r.change):NaN;};
-    const fmt=v=>v.toLocaleString("de-DE",{maximumFractionDigits:2});
+    const fmt=v=>v.toLocaleString(LOCALE,{maximumFractionDigits:2});
     const tile=(s,v)=>({name:s.name,color:RctEnergyCompare.metricColor(s),value:Number.isFinite(v)?fmt(v)+" kWh":null});
     const items=config.series.map(s=>{
       const v=value(data[s.entity],data[s.archive_entity]),it=tile(s,v);
       if(s.key==="pv"&&split){
-        // Aufteilung nur, wenn A + B zum PV-Wert passt (Toleranz wie in der Statistik); eigene Werte vor dem WR-Archiv
+        // split only if A + B matches the PV value (tolerance as in the statistics); own values before the inverter archive
         const pair=[id=>id,wr].map(f=>[value(data[f(split.a_entity)]),value(data[f(split.b_entity)])])
           .find(([a,b])=>a>=0&&b>=0&&a+b>0&&Math.abs(a+b-v)<=Math.max(.03,v*.05));
         it.strings=pair?`A ${fmt(v*pair[0]/(pair[0]+pair[1]))} · B ${fmt(v*pair[1]/(pair[0]+pair[1]))} kWh`:"\u00a0";
@@ -446,7 +446,7 @@ class RctEnergyCompare extends HTMLElement {
       else next.setDate(next.getDate()+1);
       let expected=0;const cursor=new Date(d);
       while(cursor<next && cursor<=now){expected++;cursor.setDate(cursor.getDate()+1);}
-      return {...g,expected,partial:g.days<expected,note:`${[...g.sources].join(" + ")} · ${g.days}/${expected} Tage`};
+      return {...g,expected,partial:g.days<expected,note:`${[...g.sources].join(" + ")} · ${t("{a}/{b} days",{a:g.days,b:expected})}`};
     }).sort((a,b)=>a.start-b.start);
   }
   static monthlyRows(series, months, start, end) {
@@ -454,12 +454,12 @@ class RctEnergyCompare extends HTMLElement {
     for(const [month,values] of Object.entries(months||{})){
       const [year,m]=month.split("-").map(Number),date=new Date(year,m-1,1),value=values[series.key];
       if(date<start||date>=end||value===undefined||value===null||!Number.isFinite(Number(value)))continue;
-      groups.set(date.getTime(),{start:date.getTime(),change:Number(value),partial:false,note:values.note||"Monatswert aus dem WR-Archiv"});
+      groups.set(date.getTime(),{start:date.getTime(),change:Number(value),partial:false,note:values.note||t("Monthly value from the inverter archive")});
     }
     return [...groups.values()].sort((a,b)=>a.start-b.start);
   }
-  // Laufender Monat: Der Archivwert reicht nur bis zum letzten Archiv-Abruf, heute fehlt darin. Deshalb gilt der Monatszähler
-  // des WR, ohne ihn das Größere aus Archiv und Summe der Tage. Ergebnis: months mit ersetztem laufendem Monat (Kopie).
+  // current month: the archive value only reaches the last archive fetch, today is missing. Therefore the monthly counter of
+  // the inverter applies, without it the larger of archive and sum of the days. Result: months with the current month replaced (copy).
   static currentMonth(months, merged, src, now) {
     const since=new Date(now.getFullYear(),now.getMonth(),1),key=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,"0")}`;
     const archive=months?.[key]||{},values={...archive};
@@ -471,10 +471,10 @@ class RctEnergyCompare extends HTMLElement {
         :Math.max(...[stored,days.length?days.reduce((sum,r)=>sum+Number(r.change),0):NaN].filter(Number.isFinite));
       if(Number.isFinite(best))values[s.key]=best;
     }
-    return Object.keys(values).length?{...months,[key]:{...values,note:"Laufender Monat bis heute"}}:months;
+    return Object.keys(values).length?{...months,[key]:{...values,note:t("Current month until today")}}:months;
   }
-  // Summe der Zählerstände (kWh) aus src.latest; null, wenn einer fehlt, die Einheit unbekannt ist oder der Stand aus der
-  // Zeit vor `since` stammt (WR seit dem letzten Monats-/Jahreswechsel nicht verbunden).
+  // sum of the counter readings (kWh) from src.latest; null if one is missing, the unit is unknown or the reading is from
+  // before `since` (inverter not connected since the last change of month/year).
   static annualCounter(src, spec, since=null) {
     if(!spec?.entities?.length)return null;
     let total=0;
@@ -494,20 +494,20 @@ class RctEnergyCompare extends HTMLElement {
     const y=now.getFullYear(), byYear=new Map();
     for(const row of series.rows){
       const year=new Date(row.start).getFullYear();
-      byYear.set(year,{...row,note:row.note+" · nur vorhandene Tage"});
+      byYear.set(year,{...row,note:row.note+t(" · only available days")});
     }
     for(const [year,values] of Object.entries(years||{})){
       const value=values[series.key];
       if(Number(year)>y || value===undefined || value===null || !Number.isFinite(Number(value)))continue;
       byYear.set(Number(year),{start:new Date(Number(year),0,1).getTime(),change:Number(value),
-        note:Number(year)===y?"Jahreswert aus dem WR-Archiv":"Jahreswert aus dem WR-Archiv"});
+        note:t("Yearly value from the inverter archive")});
     }
     const current=RctEnergyCompare.annualCounter(src,series.annual_counter,new Date(y,0,1));
     const portal=years?.[y]?.[series.key];
     // Reject counters lower than the portal checkpoint (e.g. reset/partial meter).
     if(current!==null && (portal===undefined || current>=Number(portal))){
       byYear.set(y,{start:new Date(y,0,1).getTime(),change:current,
-        note:series.key==="self_consumption"?"Aktueller Jahreszähler: Verbrauch minus Netzbezug":"Aktueller RCT-Jahreszähler"});
+        note:series.key==="self_consumption"?t("Current yearly counter: consumption minus grid import"):t("Current RCT yearly counter")});
     }
     return [...byYear.values()].sort((a,b)=>a.start-b.start);
   }
@@ -527,26 +527,26 @@ class RctEnergyCompare extends HTMLElement {
     }
     return a!==null&&b!==null&&Number.isFinite(expected)&&Math.abs(a+b-expected)<=Math.max(.03,expected*.05)?{a,b}:null;
   }
-  // Hinweis, dass ein laufender Zeitraum nur bis zum heutigen Datum verglichen wird
-  _untilToday() { return `Vorjahr bis ${new Intl.DateTimeFormat("de-DE", {day: "2-digit", month: "2-digit"}).format(new Date())}`; }
-  // Kachelwerte: Alle Jahre ohne, sonst mit bis zu zwei Nachkommastellen
-  _format(value) { return new Intl.NumberFormat("de-DE", {maximumFractionDigits: this._period === "all" ? 0 : 2}).format(value); }
-  // Zusatzzeile der PV-Kachel; ohne gültige Aufteilung ein Platzhalter, damit die Kachelhöhe beim Wechseln gleich bleibt
+  // note that a running period is only compared up to today's date
+  _untilToday() { return t("Previous year until {d}", {d: new Intl.DateTimeFormat(LOCALE, {day: "2-digit", month: "2-digit"}).format(new Date())}); }
+  // tile values: all years without, otherwise with up to two decimals
+  _format(value) { return new Intl.NumberFormat(LOCALE, {maximumFractionDigits: this._period === "all" ? 0 : 2}).format(value); }
+  // extra line of the PV tile; without a valid split a placeholder so the tile height stays the same when switching
   _stringLine(series, a, b) {
     if (series.key !== "pv" || !this._config.pv_split) return null;
     return Number.isFinite(a) && Number.isFinite(b) ? `A ${this._format(a)} · B ${this._format(b)} kWh` : "\u00a0";
   }
   _renderSummary(rows) {
-    // ohne Werte NaN statt 0: sonst stünde neben „–“ eine Abweichung von −100 %
+    // without values NaN instead of 0: otherwise a deviation of −100 % would appear next to "–"
     const sum = s => s.rows.length ? s.rows.reduce((total, r) => total + Number(r.change), 0) : NaN;
-    this._root.querySelector(".summary").innerHTML = rctTiles("total", `Gesamt ${this._label}`, rows.some(s => Number.isFinite(s.previousTotal)) && this._current ? this._untilToday() : "", rows.map(s => ({
+    this._root.querySelector(".summary").innerHTML = rctTiles("total", t("Total {d}", {d: this._label}), rows.some(s => Number.isFinite(s.previousTotal)) && this._current ? this._untilToday() : "", rows.map(s => ({
       name: s.name, color: RctEnergyCompare.metricColor(s),
       value: s.rows.length ? this._format(sum(s)) + " kWh" : null,
       previous: this._period === "all" ? null : this._previousLine(sum(s), s.previousTotal),
       strings: this._stringLine(s, s.stringTotals?.a, s.stringTotals?.b)
     })));
   }
-  // Index des neuesten Balkens mit Werten (Startauswahl); null ohne Daten
+  // index of the newest bar with values (initial selection); null without data
   _newestGroup() {
     const d = this._plotState;
     if (!d) return null;
@@ -554,7 +554,7 @@ class RctEnergyCompare extends HTMLElement {
     const i = d.boundaries.findLastIndex(x => starts.has(x));
     return i < 0 ? null : i;
   }
-  // Gewählten Balken in die Mitte holen (Handy: Jahr und Monat sind breiter als die Karte)
+  // bring the chosen bar to the centre (phone: year and month are wider than the card)
   _scrollToSelection() {
     const scroller = this._root.querySelector(".scroller"), svg = scroller.querySelector(".chart svg");
     const i = this._selGroup ?? 0, gw = Number(svg?.dataset.gw) || 0, left = Number(svg?.dataset.left) || 0;
@@ -562,8 +562,8 @@ class RctEnergyCompare extends HTMLElement {
   }
   _groupTitle(start) {
     const date = new Date(start);
-    if (this._period === "all") return `Jahr ${date.getFullYear()}`;
-    return new Intl.DateTimeFormat("de-DE", this._period === "year" ? {month: "long", year: "numeric"}
+    if (this._period === "all") return t("Year {y}", {y: date.getFullYear()});
+    return new Intl.DateTimeFormat(LOCALE, this._period === "year" ? {month: "long", year: "numeric"}
       : {weekday: "long", day: "2-digit", month: "2-digit", year: "numeric"}).format(date);
   }
   _detailHTML(i) {
@@ -573,7 +573,7 @@ class RctEnergyCompare extends HTMLElement {
     const partial = points.find(p => p?.partial && p.days !== undefined);
     const target = this._config.drill ? this._target(i) : null;
     const now = Date.now(), until = now >= x && now < (d.boundaries[i + 1] ?? d.end) && points.some(p => Number.isFinite(p?.previous));
-    const hint = [target && !target.run ? target.sub : partial ? `${partial.days}/${partial.expected} Tage` : "", until ? this._untilToday() : ""];
+    const hint = [target && !target.run ? target.sub : partial ? t("{a}/{b} days", {a: partial.days, b: partial.expected}) : "", until ? this._untilToday() : ""];
     return rctTiles("selected", this._groupTitle(x), hint.filter(Boolean).join(" · "), d.rows.map((s, j) => {
       const p = points[j], v = Number(p?.change);
       return {name: s.name, color: RctEnergyCompare.metricColor(s) || "#888888", note: p?.note,
@@ -581,60 +581,60 @@ class RctEnergyCompare extends HTMLElement {
         strings: this._stringLine(s, v * p?.splitRatio, v * (1 - p?.splitRatio))};
     }));
   }
-  // --- Sprung ins Detail (config.drill) ---
-  // Nächste Ebene zu Balken i; null ohne Werte. run fehlt, wenn es für den Tag keinen Verlauf gibt.
+  // --- jump into the detail (config.drill) ---
+  // next level for bar i; null without values. run is missing if there is no history for the day.
   _target(i) {
     const d = this._plotState, x = d?.boundaries?.[i];
     if (x === undefined || !d.rows.some(s => s.rows.some(r => Number(r.start) === x))) return null;
     const date = new Date(x), title = this._groupTitle(x);
-    if (d.period === "all") return {date, title, text: "Jahr öffnen", sub: "Balken je Monat", run: () => this.show("year", date)};
-    if (d.period === "year") return {date, title, text: "Monat öffnen", sub: "Balken je Tag", run: () => this.show("month", date)};
-    const has = !d.days || d.days.has(rctDayKey(x)); // Auskunft fehlt (Fehler beim Laden): Sprung trotzdem anbieten
-    return {date, title, text: "Tagesverlauf öffnen", sub: has ? "Bilanz und Speicher im Tagesgang" : "Kein Verlauf gespeichert",
+    if (d.period === "all") return {date, title, text: t("Open year"), sub: t("Bars per month"), run: () => this.show("year", date)};
+    if (d.period === "year") return {date, title, text: t("Open month"), sub: t("Bars per day"), run: () => this.show("month", date)};
+    const has = !d.days || d.days.has(rctDayKey(x)); // information missing (error while loading): offer the jump anyway
+    return {date, title, text: t("Open daily chart"), sub: has ? t("Balance and battery over the day") : t("No history stored"),
       run: has ? () => this.dispatchEvent(new CustomEvent("rct-open-day", {detail: {date, from: d.period}})) : null};
   }
-  // Nächsthöhere Ebene des gezeigten Zeitraums
+  // next higher level of the period shown
   _parent() {
     const a = this._anchor;
-    return {week: {period: "month", name: new Intl.DateTimeFormat("de-DE", {month: "long", year: "numeric"}).format(a)},
-      month: {period: "year", name: String(a.getFullYear())}, year: {period: "all", name: "Alle Jahre"}}[this._period];
+    return {week: {period: "month", name: new Intl.DateTimeFormat(LOCALE, {month: "long", year: "numeric"}).format(a)},
+      month: {period: "year", name: String(a.getFullYear())}, year: {period: "all", name: t("All years")}}[this._period];
   }
-  // Zeitraum öffnen; want (Date) wählt darin den passenden Balken aus
+  // open a period; want (Date) selects the matching bar in it
   show(period, date, want = null) {
     this._period = period; this._anchor = new Date(date); this._drilled = period !== "all"; this._barZoom = 1;
     this._render(); this._want = want && +want;
   }
-  // Rücksprung entfernen; der gezeigte Zeitraum bleibt
+  // remove the back button; the period shown stays
   clearBack() { this._drilled = false; this._root?.querySelector(".up")?.remove(); }
-  // Eine Ebene höher: ausgewählt ist der Balken, aus dem man kam bzw. zu dem man geblättert hat
+  // one level up: the bar one came from or paged to is selected
   _goUp() {
     const p = this._parent(), {start} = RctEnergyCompare.range(this._period, this._anchor);
     if (p) this.show(p.period, start, start);
   }
   _openMenu(i, x, y) {
-    const t = this._target(i), p = this._parent();
-    if (!t) return;
+    const tg = this._target(i), p = this._parent();
+    if (!tg) return;
     this._selGroup = i; this._applyGroup(this._root.querySelector(".chart svg"));
-    const items = [t];
+    const items = [tg];
     if (this._period === "month") {
-      const {start, end} = RctEnergyCompare.range("week", t.date), last = new Date(end); last.setDate(last.getDate() - 1);
-      const dm = d => new Intl.DateTimeFormat("de-DE", {day: "2-digit", month: "2-digit"}).format(d);
-      items.push({text: "Woche öffnen", sub: `${dm(start)} – ${dm(last)}`, run: () => this.show("week", t.date, t.date)});
+      const {start, end} = RctEnergyCompare.range("week", tg.date), last = new Date(end); last.setDate(last.getDate() - 1);
+      const dm = d => new Intl.DateTimeFormat(LOCALE, {day: "2-digit", month: "2-digit"}).format(d);
+      items.push({text: t("Open week"), sub: `${dm(start)} – ${dm(last)}`, run: () => this.show("week", tg.date, tg.date)});
     }
-    // Aus der Woche in den Monat des gewählten Tages (eine Woche kann über zwei Monate gehen)
+    // from the week into the month of the chosen day (a week can span two months)
     if (p) items.push(this._period === "week"
-      ? {text: "Monat öffnen", sub: new Intl.DateTimeFormat("de-DE", {month: "long", year: "numeric"}).format(t.date), run: () => this.show("month", t.date, t.date)}
-      : {text: "Eine Ebene höher", sub: p.name, run: () => this._goUp()});
-    rctMenu(x, y, t.title, items);
+      ? {text: t("Open month"), sub: new Intl.DateTimeFormat(LOCALE, {month: "long", year: "numeric"}).format(tg.date), run: () => this.show("month", tg.date, tg.date)}
+      : {text: t("One level up"), sub: p.name, run: () => this._goUp()});
+    rctMenu(x, y, tg.title, items);
   }
   _groupAt(e) {
     const svg = this._root.querySelector(".chart svg"); if (!svg) return null;
     const i = Math.floor((e.clientX - svg.getBoundingClientRect().left - Number(svg.dataset.left)) / Number(svg.dataset.gw));
     return i >= 0 && i < Number(svg.dataset.n) ? i : null;
   }
-  // Bedienung; hängt einmal am Shadow-Root und übersteht so jedes Neuzeichnen.
-  //   Maus:   Klick auf Marke oder Balken springt, Rechtsklick öffnet das Menü
-  //   Finger: Tippen wählt aus, Tippen auf die Marke springt, gedrückt halten öffnet das Menü
+  // interaction; attached once to the shadow root and so survives every redraw.
+  //   mouse:  click on mark or bar jumps, right click opens the menu
+  //   finger: tap selects, tap on the mark jumps, long press opens the menu
   _bindDrill() {
     const root = this._root, HOLD_MS = 500, SLOP = 10;
     let touch = false, hold = null, held = false, before = false, x0 = 0, y0 = 0;
@@ -642,7 +642,7 @@ class RctEnergyCompare extends HTMLElement {
     root.addEventListener("pointerdown", e => {
       clearTimeout(hold); held = false; touch = e.pointerType === "touch";
       if (!inChart(e)) return;
-      const i = this._groupAt(e); before = i === this._selGroup; // schon vor dem Tippen ausgewählt?
+      const i = this._groupAt(e); before = i === this._selGroup; // already selected before the tap?
       if (!touch || !e.isPrimary) return;
       x0 = e.clientX; y0 = e.clientY;
       hold = setTimeout(() => { held = true; try { navigator.vibrate?.(12); } catch (err) {} this._openMenu(i, x0, y0); }, HOLD_MS);
@@ -659,7 +659,7 @@ class RctEnergyCompare extends HTMLElement {
     });
     root.addEventListener("click", e => {
       if (e.target.closest(".up")) { this._goUp(); return; }
-      // Zweiter Klick eines Doppelklicks: träfe sonst schon den Balken der nächsten Ebene
+      // second click of a double click: would otherwise already hit the bar of the next level
       if (!inChart(e) || held || e.detail > 1) return;
       if (e.target.closest(".mark-hit") ? before || !touch : !touch) this._target(this._groupAt(e) ?? this._selGroup)?.run?.();
     });
@@ -669,8 +669,8 @@ class RctEnergyCompare extends HTMLElement {
       }
     });
   }
-  // Auswahlmarke: mit Ziel 14 px hoch samt Symbol (Pfeil = nächste Ebene, Kurve = Bilanz des Tages), sonst dünner Strich.
-  // Die Trefferfläche reicht über die Beschriftung, damit die Marke selbst schlank bleiben kann.
+  // selection mark: with a target 14 px high with a symbol (arrow = next level, curve = balance of the day), otherwise a thin stroke.
+  // The hit area extends over the label so the mark itself can stay slim.
   _drawMark(svg) {
     svg.querySelectorAll(".mark-icon, .mark-hit").forEach(e => e.remove());
     const i = this._selGroup, set = (el, o) => { for (const [k, v] of Object.entries(o)) el.setAttribute(k, v); return el; };
@@ -686,7 +686,7 @@ class RctEnergyCompare extends HTMLElement {
       set(el("rect"), {class: "mark-hit", "data-group": i, x: cx - hit / 2, y: y - 4, width: hit, height: 44, rx: 8, tabindex: 0, role: "button", "aria-label": `${t.title}: ${t.text}`}));
   }
   _applyGroup(svg) {
-    if (this._want != null) { // nach einem Sprung nach oben: diesen Balken auswählen
+    if (this._want != null) { // after a jump up: select this bar
       const want = this._plotState.boundaries.indexOf(this._want); this._want = null;
       if (want >= 0) this._selGroup = want;
     }
@@ -733,7 +733,7 @@ class RctEnergyCompare extends HTMLElement {
     }
     return portal;
   }
-  // Stehengebliebenes Bild des vorigen Zeitraums freigeben (Inhalt ersetzt der Aufrufer im selben Schritt)
+  // release the remaining image of the previous period (the caller replaces the content in the same step)
   _unstale(mount, dropAxis) {
     if (!mount.dataset.stale) return;
     delete mount.dataset.stale; mount.classList.remove("stale");
@@ -741,15 +741,15 @@ class RctEnergyCompare extends HTMLElement {
   }
   async _loadData(mount, generation) {
     if (!this._src || !mount || generation !== this._generation) {
-      if (mount && !this._src) mount.textContent = "Daten werden geladen …";
+      if (mount && !this._src) mount.textContent = t("Loading data …");
       return;
     }
     if (this._dataLoading === generation) return;
     this._dataLoading = generation; this._failed = false;
-    if (!mount.dataset.stale) mount.textContent = "Energiewerte werden geladen …";
+    if (!mount.dataset.stale) mount.textContent = t("Loading energy values …");
     let portal;
     try { portal = await this._loadPortal(); }
-    catch (error) { if (generation === this._generation) { this._failed = true; this._unstale(mount, true); mount.textContent = `Archivdaten konnten nicht geladen werden: ${error.message || String(error)}`; } return; }
+    catch (error) { if (generation === this._generation) { this._failed = true; this._unstale(mount, true); mount.textContent = t("Archive data could not be loaded: ") + (error.message || String(error)); } return; }
     if (generation !== this._generation) return;
     const period=this._period,all=period==="all",now=new Date();
     let {start,end}=RctEnergyCompare.range(period,this._anchor);
@@ -763,10 +763,10 @@ class RctEnergyCompare extends HTMLElement {
     const years=portal.portal_years||{};
     try {
       // Always merge at day level before grouping by month/year. A portal day wins an overlap.
-      // Tage mit Verlauf (Sprung in die Bilanz); scheitert nur diese Auskunft, bleibt das Diagramm davon unberührt
+      // days with history (jump into the balance); if only this information fails, the chart is not affected
       const daysLoading=this._config.drill&&(period==="week"||period==="month")
         ?this._src.days(start,new Date(Math.min(end.getTime(),now.getTime()))).catch(()=>null):null;
-      // Tageswerte des Vorjahres für den Vergleich; scheitert nur diese Abfrage, fehlt nur der Vergleich
+      // daily values of the previous year for the comparison; if only this query fails, only the comparison is missing
       const comparing=this._comparing(),olderLoading=comparing&&!all
         ?this._src.daily(new Date(start.getFullYear()-1,0,1),start,[...ids]).catch(()=>null):null;
       const data=await this._src.daily(all?new Date(Math.min(now.getFullYear(),...Object.keys(years).map(Number)),0,1).toISOString():start,new Date(Math.min(end.getTime(),now.getTime())),[...ids]),days=await daysLoading,older=await olderLoading;
@@ -775,7 +775,7 @@ class RctEnergyCompare extends HTMLElement {
       const mergeSeries=data=>{
         const list=sources.map(s=>({...s,rows:RctEnergyCompare.mergeDays(data[s.entity],data[s.archive_entity])}));
         if(own)list.push({...own,key:"self_consumption",entity:own.consumption_entity,
-          name:own.name||"Eigenversorgung",color:own.color||"#e8cf00",
+          name:own.name||t("Self-supply"),color:own.color||"#e8cf00",
           rows:RctEnergyCompare.mergeDays(RctEnergyCompare.ownUse(data[own.consumption_entity],data[own.grid_import_entity]),data[own.archive_entity])});
         return list;
       };
@@ -885,7 +885,7 @@ class RctEnergyCompare extends HTMLElement {
         const previous=(key,date)=>all?RctEnergyCompare.previousYear(key,past.get(key),portal.portal_months,years,date.getFullYear()-1,now)
           :RctEnergyCompare.previousMonth(key,past.get(key),portal.portal_months,date.getFullYear()-1,date.getMonth(),now);
         rows=rows.map(s=>({...s,rows:s.rows.map(r=>({...r,previous:previous(s.key,new Date(r.start))??undefined}))}));
-        // Jahressumme gegen das Vorjahr; über alle Jahre gibt es keine Vergleichssumme
+        // yearly total against the previous year; across all years there is no comparison total
         summary=all?rows:summary.map(s=>({...s,previousTotal:RctEnergyCompare.previousYear(s.key,past.get(s.key),portal.portal_months,years,selectedYear-1,now)??undefined}));
       }
       const pvSummary=summary.find(s=>s.key==='pv');
@@ -912,7 +912,7 @@ class RctEnergyCompare extends HTMLElement {
         this._plotState={rows,boundaries,end:end.getTime(),period,days};this._drawBars();
       }
       this._hasChart=true;this._barHold=false;if(this._barView!==undefined)this._restoreBarView();else this._scrollToSelection();
-    }catch(error){if(generation===this._generation){this._barHold=false;this._failed=true;this._unstale(mount,true);mount.textContent=`Energiewerte konnten nicht geladen werden: ${error.message||error.code||String(error)}`;}}
+    }catch(error){if(generation===this._generation){this._barHold=false;this._failed=true;this._unstale(mount,true);mount.textContent=t("Energy values could not be loaded: ")+(error.message||error.code||String(error));}}
   }
 
 }
@@ -926,9 +926,9 @@ class RctAutarky extends RctEnergyCompare {
   }
   _renderSummary(rows){
     const totals=Object.fromEntries(rows.map(s=>[s.key,s.rows.length?s.rows.reduce((sum,r)=>sum+Number(r.change),0):NaN]));
-    const ratios=RctAutarky.ratios(totals),fmt=n=>Number.isFinite(n)?n.toLocaleString('de-DE',{maximumFractionDigits:2})+' kWh':'—';
+    const ratios=RctAutarky.ratios(totals),fmt=n=>Number.isFinite(n)?n.toLocaleString(LOCALE,{maximumFractionDigits:2})+' kWh':'—';
     const ring=(title,value,color,first,second)=>{
-      const valid=value!==null,pct=valid?(value*100).toLocaleString('de-DE',{maximumFractionDigits:1})+' %':'—';
+      const valid=value!==null,pct=valid?(value*100).toLocaleString(LOCALE,{maximumFractionDigits:1})+' %':'—';
       return `<section style="flex:1 1 155px;text-align:center;padding:8px 5px;border:1px solid var(--divider-color);border-radius:12px">`+
         `<h3 style="font-weight:500;margin:0 0 12px">${title}</h3>`+
         `<svg viewBox="0 0 200 200" style="width:min(100%,140px);height:auto;margin:auto" role="img" aria-label="${title}: ${pct}"><circle cx="100" cy="100" r="76" fill="none" stroke="var(--divider-color,#666)" stroke-width="12"/>${valid?`<circle cx="100" cy="100" r="76" fill="none" stroke="${color}" stroke-width="12" pathLength="100" stroke-dasharray="${value*100} 100" transform="rotate(-90 100 100)"/>`:''}`+
@@ -936,11 +936,11 @@ class RctAutarky extends RctEnergyCompare {
         `</svg>`+
         `<div style="font-size:11px;line-height:1.5">${first}<br>${second}</div></section>`;
     };
-    this._rings=`<div style="display:flex;gap:8px;flex-wrap:wrap;color:var(--primary-text-color)">${ring('Autarkie',ratios.autarky,RCT_COLORS.autarky,'Eigenversorgung: '+fmt(ratios.self),'Verbrauch: '+fmt(totals.consumption))}${ring('Eigenverbrauchsquote',ratios.own,RCT_COLORS.own,'PV im System genutzt: '+fmt(totals.pv-totals.export),'PV-Ertrag: '+fmt(totals.pv))}</div>`;
+    this._rings=`<div style="display:flex;gap:8px;flex-wrap:wrap;color:var(--primary-text-color)">${ring(t('Autarky'),ratios.autarky,RCT_COLORS.autarky,t('Self-supply')+': '+fmt(ratios.self),t('Consumption')+': '+fmt(totals.consumption))}${ring(t('Self-consumption rate'),ratios.own,RCT_COLORS.own,t('PV used in the system')+': '+fmt(totals.pv-totals.export),t('PV yield')+': '+fmt(totals.pv))}</div>`;
     const summary=this._root.querySelector('.summary');summary.innerHTML='';summary.hidden=true;summary.style.display='none';
   }
   async _loadData(mount,generation){await super._loadData(mount,generation);if(generation!==this._generation||!this._rings)return;mount.style.width='100%';mount.style.minHeight='0';mount.innerHTML=this._rings;this._ringsH=mount.offsetHeight;this._root.querySelector('.scroller').style.overflow='visible';}
-  // Während des Ladens die zuletzt gezeichnete Ringhöhe halten (sonst gilt min-height 420px der Balkenkarte und der Kasten springt)
+  // keep the last drawn ring height while loading (otherwise min-height 420px of the bar card applies and the box jumps)
   _render(){this._rings=null;super._render();const m=this._root.querySelector('.chart');if(m){m.style.minHeight=(this._ringsH||230)+'px';m.style.width='100%';}}
 }
 if(!customElements.get('rct-autarky'))customElements.define('rct-autarky',RctAutarky);

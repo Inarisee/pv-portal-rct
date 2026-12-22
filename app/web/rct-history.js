@@ -1,17 +1,17 @@
 /*
- * rct-history.js · Tagesdiagramm „Bilanz“ mit Ladestand.
- *  - Datenquelle: card.source.series(start, end, keys) -> {key: [[ms, wert], ...]} (rct-app.js).
- *  - Reihen werden über `role` erkannt (pv, a, grid, battery) bzw. soc: true;
- *    `entity` ist der Schlüssel des Werts in der DB (z. B. pv_power, grid_power).
- *  - config.day_tiles(tag) -> Promise mit den Kacheln (rctTiles) der Tagesenergie, unter der Legende (optional).
+ * rct-history.js · Daily chart "Balance" with state of charge.
+ *  - Data source: card.source.series(start, end, keys) -> {key: [[ms, value], ...]} (rct-app.js).
+ *  - Series are recognised by `role` (pv, a, grid, battery) or soc: true;
+ *    `entity` is the key of the value in the DB (e.g. pv_power, grid_power).
+ *  - config.day_tiles(day) -> promise with the tiles (rctTiles) of the daily energy, below the legend (optional).
  */
-// Gemeinsame Bausteine mit demselben ?v=… laden wie diese Datei, damit der Cache-Buster aus index.html
-// auch für importierte Dateien gilt (ein statisches import hätte keinen Versionsparameter).
-const {RCT_COLORS,RCT_CHART_H,RCT_TILE_CSS,rctTiles,rctPinch,rctDoubleTap,rctEscape,rctDayKey,rctDateForKey,rctSyncScroll,rctAxis,rctAxisBreak,rctPower,RCT_UP_CSS}=await import(new URL('./rct-shared.js'+new URL(import.meta.url).search,import.meta.url));
+// Load the shared building blocks with the same ?v=… as this file, so the cache buster from index.html also
+// applies to imported files (a static import would have no version parameter).
+const {RCT_COLORS,RCT_CHART_H,RCT_TILE_CSS,rctTiles,rctPinch,rctDoubleTap,rctEscape,rctDayKey,rctDateForKey,rctSyncScroll,rctAxis,rctAxisBreak,rctPower,RCT_UP_CSS,t,LOCALE}=await import(new URL('./rct-shared.js'+new URL(import.meta.url).search,import.meta.url));
 
 class RctHistory extends HTMLElement {
-  // Kommt länger als GAP_MS kein neuer Wert, ist das eine Lücke: Der letzte Wert gilt dann nur noch HOLD_MS (so lang wie
-  // ein Wert des 5-min-Verlaufs), danach bleibt das Diagramm leer. Normal kommt mindestens alle 5 min ein Wert.
+  // If no new value arrives for longer than GAP_MS, that is a gap: the last value then only applies for HOLD_MS (as long
+  // as a value of the 5-minute history), after that the chart stays empty. Normally a value arrives at least every 5 min.
   static GAP_MS=900000;static HOLD_MS=300000;
   static historyPoints(states,start,end){
     const points=states.map(s=>{
@@ -32,7 +32,7 @@ class RctHistory extends HTMLElement {
         output.splice(i,j-i+1,begin,recovered);i++;
       }
     }
-    // Lücken (auch bis zum Ende) leer lassen statt den letzten Wert fortzuschreiben; p[2] = oben überbrückt
+    // leave gaps (also up to the end) empty instead of carrying the last value forward; p[2] = bridged above
     const out=[];
     output.forEach((p,i)=>{
       out.push(p);
@@ -43,11 +43,11 @@ class RctHistory extends HTMLElement {
     });
     return out;
   }
-  // Datenausfall am laufenden Tag erkennen. Ergebnis: null (alles aktuell) oder {since, silent}:
-  // since = Beginn des Ausfalls (null = schon vor Tagesbeginn), silent = von keinem Sensor kommen mehr Werte.
-  // Zwei Anzeichen, weil bei einer Störung nicht jeder Sensor „unavailable“ meldet, manche bleiben einfach stehen:
-  //   1. seit über 10 min kein neuer Wert von irgendeinem Sensor (normal kommt etwa alle 30 s einer)
-  //   2. PV, Speicher oder Netz haben gerade keinen Wert
+  // Detect a data outage on the current day. Result: null (everything current) or {since, silent}:
+  // since = start of the outage (null = already before the start of the day), silent = no sensor delivers values any more.
+  // Two signs, because during a fault not every sensor reports "unavailable", some simply stop:
+  //   1. no new value from any sensor for more than 10 min (normally one arrives about every 30 s)
+  //   2. PV, battery or grid have no value right now
   static staleInfo(data,raw,start,now){
     let newest=null;
     for(const states of raw)for(const s of states){
@@ -76,35 +76,35 @@ class RctHistory extends HTMLElement {
   }
   setConfig(config){
     const series=config.series.map(s=>({...s}));
-    // PV gesamt und String A über die Rolle (role: 'pv' / 'a'); String B = Gesamt − A
+    // PV total and string A by role (role: 'pv' / 'a'); string B = total − A
     const pv=series.find(s=>s.role==='pv');
     if(pv){pv.pvRole='total';pv.name=pv.name||'PV';const a=series.find(s=>s.role==='a');if(a)a.pvRole='a';}
     this.config={...config,series};this.day ||=new Date();this.hiddenSeries=new Set();if(!this.shadowRoot)this.attachShadow({mode:'open'});this._load();}
-  // Tag aus der Statistik öffnen; from = Zeitraum dort ('week'/'month', null = kein Rücksprung-Knopf).
-  // Der Knopf meldet „rct-back“ {period, date} mit dem inzwischen gezeigten Tag (rct-app.js).
+  // Open a day from the statistics; from = period there ('week'/'month', null = no back button).
+  // The button reports "rct-back" {period, date} with the day shown by then (rct-app.js).
   openDay(date,from){this.from=from;this.day=new Date(date);this._selTime=null;this._load();}
-  // Rücksprung entfernen, ohne neu zu zeichnen: Die Ansicht kann verborgen sein (Breite 0)
+  // remove the back button without redrawing: the view may be hidden (width 0)
   clearBack(){
     this.from=null;
     const up=this.shadowRoot?.querySelector('.up');
     if(up){up.closest('.controls').style.justifyContent='';up.remove();}
   }
-  // Datenquelle setzen
+  // set the data source
   set source(src){this._src=src;if(!this.data&&!this.busy)this._load();}
-  // Aktualisierung ohne zusätzliche Last am WR (alles aus dem Logger):
-  //  - Minutenwerte: alle DELTA_MS nur das Neue nachladen (Fenster DELTA_OVERLAP_MS zurück, damit verspätet
-  //    gespeicherte Werte und abgeleitete Reihen wie PV = A + B vollständig ankommen), alle FULL_MS den ganzen Tag
-  //    (der Logger füllt Lücken später aus dem 5-min-Verlauf des WR auf, auch weiter zurück).
-  //  - Live-Ende: pushLive() bekommt die Live-Werte, die die Seite ohnehin jede Sekunde holt, und hängt sie hinter
-  //    den letzten Minutenwert; der nächste Minutenwert ersetzt sie.
-  //  - Gezeichnet wird höchstens alle TICK_MS, nur sichtbar und nicht während einer Bedienung (Antippen, Zoomen, Datum).
+  // Updating without extra load on the inverter (everything from the logger):
+  //  - minute values: every DELTA_MS only fetch what is new (window DELTA_OVERLAP_MS back, so values stored late and
+  //    derived series like PV = A + B arrive complete), every FULL_MS the whole day
+  //    (the logger later fills gaps from the 5-minute history of the inverter, also further back).
+  //  - live end: pushLive() receives the live values the page fetches every second anyway and appends them after
+  //    the last minute value; the next minute value replaces them.
+  //  - drawing happens at most every TICK_MS, only when visible and not during an interaction (tap, zoom, date).
   static TICK_MS=5000;static DELTA_MS=60000;static DELTA_OVERLAP_MS=300000;static FULL_MS=900000;static UI_QUIET_MS=2000;static TAIL_MAX=5000;
   connectedCallback(){
     this.timer ||=setInterval(()=>this._tick(),RctHistory.TICK_MS);
-    // Zurück in den Tab bzw. in die Ansicht Bilanz: gleich aktualisieren statt bis zum nächsten Takt zu warten
+    // back in the tab or the balance view: update at once instead of waiting for the next tick
     if(!this._onShow){this._onShow=()=>setTimeout(()=>this._tick(),0);document.addEventListener('visibilitychange',this._onShow);window.addEventListener('hashchange',this._onShow);}
-    // Versteckt (Ansicht gewechselt, Breite 0) nicht zeichnen. Beim Wiederzeigen hat der Browser die Scrollposition
-    // vergessen: gezoomt neu zeichnen, damit draw() den gemerkten Ausschnitt (_viewOff) wiederherstellt.
+    // Do not draw while hidden (view switched, width 0). When shown again the browser has forgotten the scroll position:
+    // redraw when zoomed so draw() restores the remembered section (_viewOff).
     if(typeof ResizeObserver!=='undefined'){this.resizeObserver ||=new ResizeObserver(()=>{const width=this.clientWidth;if(!width||!this.data)return;
       if(width!==this._drawWidth||this.autoZoom===false){this._drawWidth=width;if(this._dirty)this._prepare();this.draw();}});this.resizeObserver.observe(this);}
   }
@@ -112,13 +112,13 @@ class RctHistory extends HTMLElement {
     if(this._onShow){document.removeEventListener('visibilitychange',this._onShow);window.removeEventListener('hashchange',this._onShow);this._onShow=null;}}
   _visible(){return !document.hidden&&this.isConnected&&this.offsetParent!==null;}
   _isLiveDay(){return this.start!==undefined&&rctDayKey(this.start)===rctDayKey(new Date());}
-  // Bedienung läuft: Neuzeichnen würde Finger/Zoom/Datumsfeld unterbrechen (draw ersetzt das ganze Diagramm)
-  // _touching mit Zeitgrenze: Ein verlorenes touchend (Element ersetzt) blockiert sonst das Neuzeichnen für immer
+  // interaction in progress: redrawing would interrupt finger/zoom/date field (draw replaces the whole chart)
+  // _touching with a time limit: a lost touchend (element replaced) would otherwise block redrawing forever
   _interacting(){return (this._touching&&Date.now()-(this._lastUI||0)<10000)||Date.now()-(this._lastUI||0)<RctHistory.UI_QUIET_MS||!!this.shadowRoot?.querySelector('.label input');}
   _tick(){
     if(!this._src||!this.config||this.busy||!this._visible())return;
-    if(!this.data){this._load();return;}  // erstes Laden fehlgeschlagen: erneut versuchen
-    // Mitternacht: wer „heute“ ansah, sieht auch danach „heute“
+    if(!this.data){this._load();return;}  // first load failed: try again
+    // midnight: whoever was looking at "today" keeps seeing "today"
     if(this._followToday&&rctDayKey(this.day)!==rctDayKey(new Date())){this.day=new Date();this._selTime=null;this._load();return;}
     if(!this._isLiveDay())return;
     const now=Date.now();
@@ -127,7 +127,7 @@ class RctHistory extends HTMLElement {
     this._redrawLive();
   }
   _redrawLive(){if(!this._dirty||!this._visible()||this._interacting())return;this._prepare();this.draw();}
-  // Live-Werte {entity: [ms, wert]} (rct-app.js, jede Sekunde): nur für den heutigen Tag, nur hinter dem letzten Minutenwert
+  // live values {entity: [ms, value]} (rct-app.js, every second): only for today, only after the last minute value
   pushLive(points){
     if(!this._raw||!this._isLiveDay())return;
     for(const [k,p] of Object.entries(points||{})){
@@ -138,7 +138,7 @@ class RctHistory extends HTMLElement {
       this._dirty=true;
     }
   }
-  // Ganzer Tag (Tageswechsel, Blättern, alle FULL_MS). background: im Takt, nicht vom Nutzer ausgelöst
+  // whole day (day change, paging, every FULL_MS). background: on the tick, not triggered by the user
   async _load(background){
     if(!this._src||!this.config)return;this.busy=true;const generation=this.generation=(this.generation||0)+1;
     const start=new Date(this.day.getFullYear(),this.day.getMonth(),this.day.getDate()),end=new Date(start);end.setDate(end.getDate()+1);const queryEnd=new Date(Math.min(+end,Date.now()));
@@ -152,35 +152,35 @@ class RctHistory extends HTMLElement {
       if(!sameDay)this._tail={};
       this._trimTail();this._fullAt=this._deltaAt=Date.now();this._fetchedTo=+queryEnd;this._loadTotals();
       this._prepare();
-      if(background&&(!this._visible()||this._interacting()))return;  // zeichnet der nächste Takt bzw. die Rückkehr
+      if(background&&(!this._visible()||this._interacting()))return;  // drawn by the next tick or on return
       this.draw();
     }catch(e){
       if(generation!==this.generation)return;
-      if(!this.data)this.shadowRoot.textContent='Verlauf konnte nicht geladen werden: '+(e.message||String(e));
-      else if(!background){  // beim angezeigten Tag bleiben, sonst zählten weitere Klicks vom nicht geladenen Tag aus
-        this._loadError=`${this.day.toLocaleDateString('de-DE')} konnte nicht geladen werden. Bitte erneut versuchen.`;
+      if(!this.data)this.shadowRoot.textContent=t('History could not be loaded: ')+(e.message||String(e));
+      else if(!background){  // stay on the displayed day, otherwise further clicks would count from the day not loaded
+        this._loadError=t('{d} could not be loaded. Please try again.',{d:this.day.toLocaleDateString(LOCALE)});
         this.day=new Date(this.start);this.draw();
       }
     }finally{if(generation===this.generation)this.busy=false;}
   }
-  // Tagesenergie des gezeigten Tages, unabhängig vom Diagramm: Scheitert die Abfrage, bleiben die bisherigen Werte stehen
+  // daily energy of the day shown, independent of the chart: if the query fails, the previous values stay
   async _loadTotals(){
     if(!this.config.day_tiles)return;
     const start=this.start,request=this._totalsRequest=(this._totalsRequest||0)+1;
-    if(this._totals&&this._totals.start!==start)  // neuer Tag: bis zur Antwort leere Kacheln, damit die Höhe gleich bleibt
+    if(this._totals&&this._totals.start!==start)  // new day: empty tiles until the response so the height stays the same
       this._totals={start,items:this._totals.items.map(it=>({...it,value:null,strings:it.strings&&'\u00a0'}))};
     try{
       const items=await this.config.day_tiles(new Date(start));
       if(request!==this._totalsRequest||start!==this.start)return;
       this._totals={start,items};
       const el=this.shadowRoot.querySelector('.daytotal');if(el)el.innerHTML=this._totalsHTML();
-    }catch(e){/* nächster Versuch mit dem nächsten Abruf */}
+    }catch(e){/* next attempt with the next fetch */}
   }
   _totalsHTML(){
     if(!this._totals)return '';
-    return rctTiles('total',`Gesamt ${new Date(this.start).toLocaleDateString('de-DE')}`,this._isLiveDay()?'bis jetzt':'',this._totals.items);
+    return rctTiles('total',t('Total {d}',{d:new Date(this.start).toLocaleDateString(LOCALE)}),this._isLiveDay()?t('until now'):'',this._totals.items);
   }
-  // Nur das Neue seit dem letzten Abruf (heute): ersetzt je Reihe alles ab dem ersten neuen Wert
+  // only what is new since the last fetch (today): replaces everything from the first new value per series
   async _loadDelta(){
     const generation=this.generation,start=this.start,keys=this.config.series.map(s=>s.entity);
     const from=new Date(Math.max(start,(this._fetchedTo||start)-RctHistory.DELTA_OVERLAP_MS)),to=new Date(Math.min(this.end,Date.now()));
@@ -193,26 +193,26 @@ class RctHistory extends HTMLElement {
         const first=add[0][0];this._raw[k]=this._raw[k].filter(p=>p[0]<first).concat(add);
       }
       this._fetchedTo=+to;this._trimTail();this._dirty=true;this._loadError='';
-    }catch(e){/* nächster Versuch im nächsten Takt; die Anzeige bleibt */}
+    }catch(e){/* next attempt on the next tick; the display stays */}
     finally{if(generation===this.generation)this.busy=false;}
     this._redrawLive();
   }
-  // Live-Werte, die ein Minutenwert schon abdeckt, verwerfen
+  // discard live values already covered by a minute value
   _trimTail(){
     for(const k of Object.keys(this._tail||{})){
       const raw=this._raw[k]||[],last=raw.length?raw[raw.length-1][0]:-Infinity;
       this._tail[k]=this._tail[k].filter(p=>p[0]>last);
     }
   }
-  // Rohdaten (Minutenwerte + Live-Ende) für die Darstellung aufbereiten
+  // prepare the raw data (minute values + live end) for display
   _prepare(){
     const start=this.start,end=this.end,queryEnd=Math.min(end,Date.now()),keys=this.config.series.map(s=>s.entity);
-    // Messreihen [[ms, wert], ...] in das Zustandsformat übersetzen, das historyPoints/staleInfo erwarten
+    // convert measurement series [[ms, value], ...] into the state format historyPoints/staleInfo expect
     const result=keys.map(k=>[...(this._raw[k]||[]),...((this._tail||{})[k]||[])].map(([t,v])=>({entity_id:k,state:v===null?'':String(v),last_changed:t})));
     this.rawHistory=result;this.cutoff=queryEnd;
     this.data=this.config.series.map(s=>({...s,points:RctHistory.historyPoints(result.find(a=>a[0]?.entity_id===s.entity)||[],start,queryEnd)}));
     this._stale=this.cutoff<this.end?RctHistory.staleInfo(this.data,result,this.start,this.cutoff):null;
-    // Kommt gar nichts mehr, endet die Darstellung am letzten echten Wert statt ihn bis jetzt fortzuschreiben.
+    // if nothing arrives any more, the display ends at the last real value instead of carrying it forward to now.
     if(this._stale?.silent)this.cutoff=this._stale.since??this.start;
     // Auto-fit only the time span with actual measurements; the underlying day remains 00–24 h.
     const loadedDay=rctDayKey(start);if(this._loadedDay!==loadedDay){this._loadedDay=loadedDay;this.autoZoom=true;this._centerOff=undefined;this._anchor=undefined;}
@@ -231,7 +231,7 @@ class RctHistory extends HTMLElement {
     return Math.min(this.end,this.start+Math.max(7200000,Math.min(last,this.end)-this.start));
   }
   static resample(points,start,stop,step){
-    // Zeitgewichtetes Mittel je Intervall; Intervalle ohne ausreichende Messung bleiben leer (null).
+    // time-weighted mean per interval; intervals without enough measurements stay empty (null).
     const n=Math.max(1,Math.ceil((stop-start)/step)),sum=new Array(n).fill(0),w=new Array(n).fill(0);
     for(let k=0;k<points.length;k++){
       const v=points[k][1];if(v===null)continue;
@@ -243,8 +243,8 @@ class RctHistory extends HTMLElement {
     return {n,vals:sum.map((s,i)=>{const len=Math.min(step,stop-(start+i*step));return len>0&&w[i]>=len*.3?s/w[i]:null;})};
   }
   draw(){
-    // Mitte des sichtbaren Ausschnitts (Zeit seit Tagesbeginn, _viewOff, laufend beim Scrollen gemerkt), damit
-    // Zoom/Neuzeichnen den Bereich beibehält. Nicht aus scrollLeft lesen: Nach dem Verstecken der Ansicht steht es auf 0.
+    // centre of the visible section (time since the start of the day, _viewOff, remembered while scrolling), so
+    // zoom/redraw keeps the range. Do not read it from scrollLeft: after hiding the view it is 0.
     if(this._centerOff===undefined&&this.autoZoom===false&&this._viewOff!==undefined)this._centerOff=this._viewOff;
     const esc=rctEscape,zoom=this.zoom||1,fit=this.autoZoom!==false;
     const cw=Math.max(160,Math.floor(this.clientWidth||360)),W=cw*zoom,wide=cw>=600;
@@ -261,8 +261,8 @@ class RctHistory extends HTMLElement {
     const zeros=new Array(n).fill(0);
     const fg='var(--primary-text-color, #888888)',sec='var(--secondary-text-color, #888888)',bg='var(--card-background-color, #ffffff)';
     const C={pv:RCT_COLORS.solar,a:RCT_COLORS.stringA,b:'color-mix(in srgb, var(--energy-solar-color, #ff9800) 78%, black)',gp:RCT_COLORS.imported,gn:RCT_COLORS.exported,bp:RCT_COLORS.batteryOut,bn:RCT_COLORS.batteryIn};
-    // Bilanz: oben Herkunft (PV, Speicher entladen, Netzbezug), unten Verwendung
-    // außer Haus (Speicher laden, Einspeisung). Nur Messwerte, keine Zuordnung. Hausverbrauch = oben − unten (Linie).
+    // balance: on top the origin (PV, battery discharging, grid import), below the use outside the house
+    // (battery charging, feed-in). Only measurements, no allocation. House consumption = top − bottom (line).
     const bal=(()=>{
       const pv=rPV?rPV.vals:zeros,bt=rB?rB.vals:zeros,gd=rG?rG.vals:zeros,o={pv:[],bout:[],gin:[],chg:[],exp:[],home:[]};
       for(let i=0;i<n;i++){
@@ -273,13 +273,13 @@ class RctHistory extends HTMLElement {
       return o;
     })();
     const addv=(a,b)=>a.map((v,i)=>v===null||b[i]===null?null:v+b[i]),negv=a=>a.map(v=>v===null?null:-v);
-    // Achsenbruch für hohe Spitzen: Bruchstelle nach PV-Leistung und Speicher-Laden (mind. 5 kW, oder cap_kw); nur bei
-    // deutlicher Überschreitung (>1,5x) wird der Bereich darüber gestaucht. Speicher-Entladen zählt bewusst nicht: hohe
-    // Entladung speist selbst eine Lastspitze (z. B. Wallbox) und würde die Bruchstelle sonst so anheben, dass er nie greift.
+    // axis break for high peaks: break point by PV power and battery charging (at least 5 kW, or cap_kw); only when clearly
+    // exceeded (>1.5x) the range above is compressed. Battery discharging deliberately does not count: high discharging
+    // itself feeds a load peak (e.g. wallbox) and would otherwise raise the break point so it never applies.
     const arrMax=a=>a.reduce((m,v)=>v!==null&&v>m?v:m,0);
     const cfgCap=Number(this.config.cap_kw)*1000,capW=cfgCap>0?cfgCap:Math.max(5000,Math.ceil(1.25*Math.max(rPV?arrMax(rPV.vals):0,rB?arrMax(rB.vals.map(v=>v===null?null:-v)):0)/100)*100);
     const breakAt=a=>arrMax(a)>capW*(cfgCap>0?1:1.5)?capW:undefined;
-    // Abstände so, dass die Box-Rahmen (siehe frames) oben/unten genug Luft zu den Achsenzahlen lassen
+    // spacing so the box frames (see frames) leave enough room to the axis numbers at top/bottom
     const P=[];let yc=8;
     const addP=(h,ax)=>{const pos=ax.pos||(v=>(ax.hi-Math.max(ax.lo,Math.min(v,ax.hi)))/(ax.hi-ax.lo)),p={y0:yc,h,ax,y:v=>p.y0+pos(v)*h};yc+=h+20;P.push(p);return p;};
     const h3=RCT_CHART_H.soc[wide?'wide':'narrow'],hb=RCT_CHART_H.balance[wide?'wide':'narrow'];
@@ -287,9 +287,9 @@ class RctHistory extends HTMLElement {
     const stackTop=addv(addv(bal.pv,bal.bout),bal.gin),stackBot=negv(addv(bal.chg,bal.exp));
     const pb=addP(hb,rctAxis([...stackTop,...stackBot].filter(v=>v!==null),true,breakAt(stackTop)));
     if(rS)p3=addP(h3,{lo:0,hi:100,ticks:[0,50,100]});
-    // Linker Rand nur so breit wie die längste Achsenzahl (Zahl endet 6px vor der Achse, links 4/8px Luft)
+    // left margin only as wide as the longest axis number (number ends 6px before the axis, 4/8px space on the left)
     {const c=RctHistory._twc||(RctHistory._twc=document.createElement('canvas').getContext('2d'));c.font='11px Arial,sans-serif';
-      const lab=(p,v)=>p===p3?String(v):(v/1000).toLocaleString('de-DE',{maximumFractionDigits:1}).replace('-','−');
+      const lab=(p,v)=>p===p3?String(v):(v/1000).toLocaleString(LOCALE,{maximumFractionDigits:1}).replace('-','−');
       L=Math.ceil(Math.max(0,...P.flatMap(p=>p.ax.ticks.map(v=>c.measureText(lab(p,v)).width))))+(wide?14:10);pw=W-L-R;this._geo={L,pw,span};}
     const lastP=P[P.length-1]||{y0:6,h:100};
     const bottom=lastP.y0+lastP.h,H=bottom+26;
@@ -299,16 +299,16 @@ class RctHistory extends HTMLElement {
     const line=(a,p)=>runs(a).map(([s,e])=>{let d='';for(let i=s;i<=e;i++)d+=(i===s?'M':'L')+f1(X(i))+','+f1(p.y(a[i]));return d;}).join('');
     const band=(lo,up,p)=>runs(up).map(([s,e])=>{let d='';for(let i=s;i<=e;i++)d+=(i===s?'M':'L')+f1(X(i))+','+f1(p.y(up[i]));for(let i=e;i>=s;i--)d+='L'+f1(X(i))+','+f1(p.y(lo?lo[i]:0));return d+'Z';}).join('');
     const hidden=k=>this.hiddenSeries.has(k),grp=(k,body)=>`<g data-k="${esc(k)}" style="display:${hidden(k)?'none':'inline'}">${body}</g>`;
-    const kw=v=>(v/1000).toLocaleString('de-DE',{maximumFractionDigits:1}).replace('-','−');
+    const kw=v=>(v/1000).toLocaleString(LOCALE,{maximumFractionDigits:1}).replace('-','−');
     const socLast=rS?[...rS.s.points].reverse().find(p=>p[1]!==null):null;
-    const socNow=socLast&&!this._stale?` (${socLast[1].toLocaleString('de-DE',{maximumFractionDigits:1})} %)`:'';
+    const socNow=socLast&&!this._stale?` (${socLast[1].toLocaleString(LOCALE,{maximumFractionDigits:1})} %)`:'';
     const title=(p,t,color)=>`<text x="${L+4}" y="${p.y0+12}" font-size="11" fill="${color||sec}" paint-order="stroke" stroke="${bg}" stroke-width="3" stroke-linejoin="round">${esc(t)}</text>`;
-    // Jedes Teil-Diagramm (z. B. Bilanz | SOC) als eigene Box wie im Balkendiagramm (Bedienleiste/Detail-Panel):
-    // 12px Radius, 1px Rahmen in Trennlinienfarbe, dazwischen 5px Seitenhintergrund. Im festen Overlay (volle Breite).
+    // every sub-chart (e.g. balance | SOC) as its own box like in the bar chart (control bar/detail panel):
+    // 12px radius, 1px frame in divider colour, 5px page background in between. In the fixed overlay (full width).
     const pgBg='var(--primary-background-color, #000000)',GAP=5,RR=12;
     const boxes=P.map((p,i)=>({t:i===0?0:(P[i-1].y0+P[i-1].h+p.y0)/2+GAP/2,b:i===P.length-1?H:(p.y0+p.h+P[i+1].y0)/2-GAP/2}));
-    // Breite immer 100 % der echten Box (nicht fest berechnet), damit beim Scrollen/Zoomen nichts rechts herausragt.
-    // Rahmen: 2px-Strich, auf die Box zugeschnitten -> 1px innen sichtbar.
+    // width always 100 % of the real box (not computed), so nothing sticks out on the right when scrolling/zooming.
+    // frame: 2px stroke, clipped to the box -> 1px visible inside.
     const bxR=o=>`y="${o.t}" width="100%" height="${o.b-o.t}" rx="${RR}"`;
     const frames=`<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="${H}" style="display:block;position:absolute;left:0;top:0">`+
       `<defs><mask id="bxm" maskUnits="userSpaceOnUse" x="0" y="0" width="100%" height="100%"><rect width="100%" height="100%" fill="#fff"/>${boxes.map(o=>`<rect ${bxR(o)} fill="#000"/>`).join('')}`+
@@ -316,14 +316,14 @@ class RctHistory extends HTMLElement {
       `</defs><rect width="100%" height="100%" fill="${pgBg}" mask="url(#bxm)"/>${boxes.map((o,i)=>`<rect ${bxR(o)} fill="none" stroke="var(--divider-color)" stroke-width="2" clip-path="url(#bxc${i})"/>`).join('')}`+
       `</svg>`;
     let ov='';
-    let svg=`<svg class="plot" xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" style="max-width:none;width:${W}px" role="img" aria-label="Leistungen und Speicherladestand des ausgewählten Tages"><g font-size="11" font-family="Arial,sans-serif">`;
-    // Nacht = Zeit ohne PV-Erzeugung
+    let svg=`<svg class="plot" xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" style="max-width:none;width:${W}px" role="img" aria-label="${t('Power and battery state of charge of the selected day')}"><g font-size="11" font-family="Arial,sans-serif">`;
+    // night = time without PV generation
     if(rPV){
       const on=rPV.vals.map((v,i)=>v!==null&&v>=10?i:-1).filter(i=>i>=0);
       if(on.length){const x0=X(on[0]),x1=X(on[on.length-1]);
         svg+=`<rect x="${L}" y="${P[0].y0}" width="${Math.max(0,x0-L)}" height="${bottom-P[0].y0}" fill="${fg}" opacity=".05"/><rect x="${x1}" y="${P[0].y0}" width="${Math.max(0,W-R-x1)}" height="${bottom-P[0].y0}" fill="${fg}" opacity=".05"/>`;}
     }
-    // Zeitachse: runde Stunden, Abstand nach verfügbarer Breite
+    // time axis: round hours, spacing by available width
     const pxH=pw/(span/3600000),tickMs=[60e3,120e3,300e3,600e3,900e3,1800e3,3600e3,7200e3,10800e3,21600e3,43200e3].find(m=>m/3600000*pxH>=54)||43200e3,tickX=[];
     for(let t=this.start;t<=dEnd+1;t+=tickMs)tickX.push(t);
     for(const p of P){
@@ -332,11 +332,11 @@ class RctHistory extends HTMLElement {
       if(p.ax.brk)svg+=rctAxisBreak(p.ax,p.y,L,W-R,fg);
       ov+=p.ax.ticks.map(v=>{const yy=p.y(v);return `<text x="${L-6}" y="${yy+4}" text-anchor="end" fill="${p===p3?RCT_COLORS.batteryOut:sec}">${p===p3?v:kw(v)}</text>`;}).join('');
     }
-    svg+=tickX.map(t=>{const xx=x(t),a=xx<L+14?'start':xx>W-16?'end':'middle';return `<text x="${xx}" y="${bottom+16}" text-anchor="${a}" fill="${sec}">${new Date(t).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})}</text>`;}).join('');
+    svg+=tickX.map(t=>{const xx=x(t),a=xx<L+14?'start':xx>W-16?'end':'middle';return `<text x="${xx}" y="${bottom+16}" text-anchor="${a}" fill="${sec}">${new Date(t).toLocaleTimeString(LOCALE,{hour:'2-digit',minute:'2-digit'})}</text>`;}).join('');
     {
-      ov+=title(pb,'Bilanz · kW');
+      ov+=title(pb,t('Balance · kW'));
       const s1=bal.pv,s2=addv(s1,bal.bout),s3=stackTop,n1=negv(bal.chg);
-      // PV: String A als Teilmenge unten, Rest (String B) darüber
+      // PV: string A as a subset at the bottom, the rest (string B) above
       const sA=rA?s1.map((p,i)=>p===null?null:Math.min(p,Math.max(0,rA.vals[i]??0))):null;
       svg+=grp('bil:pv',sA?`<path d="${band(null,sA,pb)}" fill="${C.a}"/><path d="${band(sA,s1,pb)}" fill="${C.pv}"/>`:`<path d="${band(null,s1,pb)}" fill="${C.pv}"/>`)+
         grp('bil:bout',`<path d="${band(s1,s2,pb)}" fill="${C.bp}"/>`)+
@@ -346,14 +346,14 @@ class RctHistory extends HTMLElement {
         grp('bil:home',`<path d="${line(bal.home,pb)}" fill="none" stroke="${fg}" stroke-width="1.5" stroke-linejoin="round"/>`);
     }
     if(p3){
-      ov+=title(p3,'Speicher · Ladestand in %'+socNow,RCT_COLORS.batteryOut);
+      ov+=title(p3,t('Battery · state of charge in %')+socNow,RCT_COLORS.batteryOut);
       svg+=grp(rS.s.entity,`<path d="${band(null,rS.vals,p3)}" fill="${C.bp}" fill-opacity=".45"/><path d="${line(rS.vals,p3)}" fill="none" stroke="${C.bp}" stroke-width="1.5" stroke-linejoin="round"/>`);
       const sm=Number(this.config.soc_min);
       if(Number.isFinite(sm)&&sm>0)svg+=`<line x1="${L}" x2="${W-R}" y1="${p3.y(sm)}" y2="${p3.y(sm)}" stroke="${C.bn}" stroke-dasharray="3 3" opacity=".8"/>`;
     }
     svg+=`<line class="cursor" x1="0" x2="0" y1="${P[0]?P[0].y0:0}" y2="${bottom}" stroke="var(--primary-color, #03a9f4)" stroke-width="2" visibility="hidden"/></g></svg>`;
-    const backName=this.from==='month'?new Date(this.start).toLocaleDateString('de-DE',{month:'long',year:'numeric'}):'Woche';
-    const back=this.from?`<button class="up" aria-label="Zurück zur Statistik: ${esc(backName)}">‹ ${esc(backName)}</button>`:'';
+    const backName=this.from==='month'?new Date(this.start).toLocaleDateString(LOCALE,{month:'long',year:'numeric'}):t('Week');
+    const back=this.from?`<button class="up" aria-label="${esc(t('Back to statistics: {name}',{name:backName}))}">‹ ${esc(backName)}</button>`:'';
     this.shadowRoot.innerHTML=`<style>
       :host{display:block;min-width:0;max-width:100%}
       .wrap{overflow-x:hidden;overflow-y:hidden;box-sizing:border-box;width:100%;min-width:0;scrollbar-gutter:auto;max-width:100%;background:var(--card-background-color);border-radius:12px}
@@ -375,7 +375,7 @@ class RctHistory extends HTMLElement {
       svg{display:block;touch-action:auto;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
       svg.plot{touch-action:pan-x pan-y}
     </style>`+
-      `<div class="controls"${this.from?' style="justify-content:flex-start"':""}>${back}<div class="navigation"><button class="prevday" aria-label="Vorheriger Tag">◀</button><span class="label" role="button" tabindex="0" title="Datum auswählen">${new Date(this.start).toLocaleDateString("de-DE")}</span><button class="nextday" aria-label="Nächster Tag">▶</button><button class="today">Heute</button></div></div>`+
+      `<div class="controls"${this.from?' style="justify-content:flex-start"':""}>${back}<div class="navigation"><button class="prevday" aria-label="${t('Previous day')}">◀</button><span class="label" role="button" tabindex="0" title="${t('Choose date')}">${new Date(this.start).toLocaleDateString(LOCALE)}</span><button class="nextday" aria-label="${t('Next day')}">▶</button><button class="today">${t('Today')}</button></div></div>`+
       (this._loadError?`<div class="err" role="alert">${esc(this._loadError)}</div>`:'')+
       `<div class="wbox" style="position:relative">`+
       `<div class="yaxis" style="position:absolute;left:0;top:0;z-index:2;width:${cw}px;height:${H}px;overflow:visible;pointer-events:none"><svg xmlns="http://www.w3.org/2000/svg" width="${cw}" height="${H}" style="display:block;position:absolute;left:0;top:0;max-width:none"><rect x="0" y="0" width="${L}" height="${H}" fill="${bg}"/><g font-size="11" font-family="Arial,sans-serif">${ov}</g></svg></div>`+
@@ -392,8 +392,8 @@ class RctHistory extends HTMLElement {
     const saveView=()=>{if(!fit&&wrapEl.clientWidth>0)this._viewOff=span*((wrapEl.scrollLeft+wrapEl.clientWidth/2-L)/pw);};
     if(fit)this._viewOff=undefined;else saveView();
     wrapEl.addEventListener('scroll',saveView,{passive:true});
-    // Mausrad: zoomt um die Zeit unter dem Mauszeiger (am Rand der Zoomstufen scrollt die Seite normal weiter; Umschalt+Rad = seitlich schieben)
-    // Bedienung merken: Das Live-Neuzeichnen wartet, bis UI_QUIET_MS Ruhe ist (siehe _interacting)
+    // mouse wheel: zooms around the time under the pointer (at the edge of the zoom levels the page scrolls normally; shift+wheel = move sideways)
+    // remember interaction: live redrawing waits until UI_QUIET_MS of quiet (see _interacting)
     const ui=()=>{this._lastUI=Date.now();};
     wrapEl.addEventListener('scroll',ui,{passive:true});
     wrapEl.addEventListener('wheel',ui,{passive:true});
@@ -416,10 +416,10 @@ class RctHistory extends HTMLElement {
     const dayLabel=this.shadowRoot.querySelector('.label');
     const pickDay=()=>{
       if(dayLabel.querySelector('input'))return;
-      const input=document.createElement('input');input.type='date';input.value=dayStr;input.max=maxStr;input.setAttribute('aria-label','Datum auswählen');
+      const input=document.createElement('input');input.type='date';input.value=dayStr;input.max=maxStr;input.setAttribute('aria-label',t('Choose date'));
       input.style.cssText='font:inherit;color:var(--primary-text-color);background:transparent;border:1px solid var(--divider-color);border-radius:9px;padding:4px 9px;max-width:100%;box-sizing:border-box';
       let done=false,timer=null;
-      // Kurz warten, damit manuelles Tippen nicht nach der ersten Ziffer abgeschlossen wird.
+      // wait briefly so manual typing is not committed after the first digit.
       const commit=()=>{if(done)return;done=true;clearTimeout(timer);if(input.value && input.value<=maxStr && input.value!==dayStr){this.day=rctDateForKey(input.value);this._selTime=null;this._load();}else this.draw();};
       input.onchange=()=>{clearTimeout(timer);timer=setTimeout(commit,700);};input.onblur=commit;
       input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();commit();}else if(e.key==='Escape'){done=true;clearTimeout(timer);this.draw();}e.stopPropagation();};
@@ -432,15 +432,15 @@ class RctHistory extends HTMLElement {
     this.shadowRoot.querySelector('.today').onclick=()=>{this.day=new Date();this._selTime=null;this._load();};
     const plot=this.shadowRoot.querySelector('svg.plot'),cursor=this.shadowRoot.querySelector('.cursor'),legend=this.shadowRoot.querySelector('.legend');
     const isToday=dayStr===maxStr,stale=isToday?this._stale:null,liveT=Math.min(this.end,this.cutoff||this.end),selMax=Math.min(dEnd,liveT);
-    const hhmm=t=>new Date(t).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'});
+    const hhmm=ms=>new Date(ms).toLocaleTimeString(LOCALE,{hour:'2-digit',minute:'2-digit'});
     const fk=rctPower;
-    // Kachelfarbe nach Flussrichtung (v > 0: Quelle, v < 0: Senke); grau ohne Wert oder gerundet 0 W. Keine höhere
-    // Schwelle: Das Diagramm zeichnet auch wenige Watt, die Legende muss dazu passen.
+    // tile colour by flow direction (v > 0: source, v < 0: sink); grey without value or rounded 0 W. No higher
+    // threshold: the chart also draws a few watts, the legend has to match.
     const idleW=v=>v===null||v===undefined||Math.round(Math.abs(v))<1;
     const flow=(v,source,sink)=>idleW(v)?'var(--secondary-text-color)':v>0?source:sink;
-    // Ohne A/B-Werte ein Platzhalter, damit die Kachelhöhe gleich bleibt
+    // without A/B values a placeholder so the tile height stays the same
     const strings=(a,b)=>a===null||b===null?" ":`A ${a} · B ${b}`;
-    // Werte: ohne Auswahl der aktuelle Rohwert, mit Auswahl der dargestellte Intervallmittelwert.
+    // values: without a selection the current raw value, with a selection the displayed interval mean.
     const sample=time=>{
       const idx=time===null?0:Math.min(n-1,Math.max(0,Math.floor((time-this.start)/step))),o={};
       for(const r of rs)o[r.kind==='other'?r.s.entity:r.kind]=time===null?RctHistory.valueAt(r.s,liveT,liveT):r.vals[idx];
@@ -457,41 +457,41 @@ class RctHistory extends HTMLElement {
           const av=vP===null||o.a===null||o.a===undefined?null:Math.max(0,Math.min(o.a,vP)),bv=av===null?null:Math.max(0,vP-av);
           out.push({name:'PV',color:C.pv,t:val(vP,fk),strings:strings(val(av,fk),val(bv,fk))});
         }else out.push({name:'PV',color:C.pv,t:val(vP,fk),strings:strings(null,null)});
-        // Speicher und Netz: Betrag ohne Vorzeichen, die Flussrichtung steht hinter dem Namen.
+        // battery and grid: absolute value without sign, the flow direction follows the name.
         const net=(name,src,snk,srcColor,snkColor,srcName,snkName)=>{
           const v=ok&&show?src-snk:null,idle=idleW(v);
           return {name,color:flow(v,srcColor,snkColor),state:idle?'':v>0?srcName:snkName,t:v===null?null:idle?'0 W':fk(Math.abs(v))};
         };
-        // Reihenfolge wie in der Statistik: PV, Verbrauch, Netz, Speicher.
-        out.push({name:'Verbrauch',color:RCT_COLORS.home,t:val(home,fk)},
-          net('Netz',vG,exp,C.gp,C.gn,'Bezug','Einspeisung'),
-          net('Speicher',vB,chg,C.bp,C.bn,'Entladen','Laden'));
-        if(rS)out.push({name:'Ladestand',color:C.bp,t:val(o.soc,v=>v.toLocaleString('de-DE',{maximumFractionDigits:1})+' %')});
+        // order as in the statistics: PV, consumption, grid, battery.
+        out.push({name:t('Consumption'),color:RCT_COLORS.home,t:val(home,fk)},
+          net(t('Grid'),vG,exp,C.gp,C.gn,t('Import'),t('Feed-in')),
+          net(t('Battery'),vB,chg,C.bp,C.bn,t('Discharging'),t('Charging')));
+        if(rS)out.push({name:t('State of charge'),color:C.bp,t:val(o.soc,v=>v.toLocaleString(LOCALE,{maximumFractionDigits:1})+' %')});
         return out;
       }
     };
-    const liveTitle=!stale?`Jetzt · ${hhmm(liveT)} Uhr`:stale.since===null?'Heute noch keine Daten':`Keine aktuellen Daten seit ${hhmm(stale.since)} Uhr`;
+    const liveTitle=!stale?t('Now · {t}',{t:hhmm(liveT)}):stale.since===null?t('No data yet today'):t('No current data since {t}',{t:hhmm(stale.since)});
     const legendHTML=time=>{
-      const avg=`Ø ${step<60000?step/1000+' s':(step/60000).toLocaleString('de-DE',{maximumFractionDigits:1})+' min'}`;
-      const title=time===null?liveTitle:`${new Date(this.start).toLocaleDateString('de-DE',{weekday:'long',day:'2-digit',month:'2-digit',year:'numeric'})}, ${hhmm(time)} Uhr`;
-      return rctTiles('selected',title,time!==null?avg:stale?'':'Diagramm antippen',
+      const avg=`Ø ${step<60000?step/1000+' s':(step/60000).toLocaleString(LOCALE,{maximumFractionDigits:1})+' min'}`;
+      const title=time===null?liveTitle:t('{d}, {t}',{d:new Date(this.start).toLocaleDateString(LOCALE,{weekday:'long',day:'2-digit',month:'2-digit',year:'numeric'}),t:hhmm(time)});
+      return rctTiles('selected',title,time!==null?avg:stale?'':t('Tap the chart'),
         legendItems(time).map(it=>({...it,value:it.t})),'flow');
     };
     const applySel=()=>{
-      // Ohne eigene Auswahl gilt der neueste Zeitpunkt: heute der Livewert („Jetzt“, time=null), sonst das Ende der
-      // Messung. _selTime bleibt dabei leer, damit „Jetzt“ mit jeder Aktualisierung mitläuft.
+      // without an own selection the newest point in time applies: today the live value ("Now", time=null), otherwise the
+      // end of the measurements. _selTime stays empty so "Now" follows every update.
       const own=this._selTime!=null&&this._selTime>=this.start&&this._selTime<=dEnd;
       const t=own?this._selTime:isToday?null:selMax-1,xx=x(t??selMax);
-      // Bei einem Ausfall ist kein Zeitpunkt ausgewählt, daher auch keine Marke
+      // during an outage no point in time is selected, so no mark either
       cursor.setAttribute('x1',xx);cursor.setAttribute('x2',xx);cursor.setAttribute('visibility',t===null&&stale?'hidden':'visible');legend.innerHTML=legendHTML(t);
     };
     const setTime=t=>{this._selTime=Math.max(this.start,Math.min(selMax,t));applySel();};
     const at=e=>{const rect=plot.getBoundingClientRect(),xx=Math.max(L,Math.min(W-R,(e.clientX-rect.left)*W/rect.width));setTime(this.start+(xx-L)/pw*span);};
-    // Gesten auf dem Diagramm (Touch):
-    //   Wischen            -> gehört dem Browser (Seite scrollen, gezoomtes Diagramm schieben)
-    //   Tippen             -> Cursor setzen
-    //   gedrückt halten    -> Cursor-Modus: danach führt der Finger den Cursor, ohne zu scrollen
-    // Maus/Stift: Cursor folgt dem Zeiger.
+    // gestures on the chart (touch):
+    //   swipe              -> belongs to the browser (scroll the page, move the zoomed chart)
+    //   tap                -> set the cursor
+    //   long press         -> cursor mode: afterwards the finger moves the cursor without scrolling
+    // mouse/pen: the cursor follows the pointer.
     const HOLD_MS=300,SLOP=8;
     let hold=null,scrubbing=false,sx=0,sy=0,lastTouch=0;
     const stop=()=>{clearTimeout(hold);hold=null;if(scrubbing){scrubbing=false;cursor.setAttribute('stroke-width','2');this._noClickUntil=Date.now()+500;}};

@@ -1,7 +1,10 @@
 /*
- * rct-shared.js · Gemeinsame Bausteine aller RCT-Karten (Farben, Kasten-Layout, Gesten, Helfer).
+ * rct-shared.js · Shared building blocks of all cards (colours, tile layout, gestures, helpers, language).
  */
-// Farb-Variablen kommen aus index.html (helles/dunkles Schema); die Werte hinter dem Komma sind Rückfallfarben.
+// Language (German or English) and its texts; the cards import t, LANG and LOCALE from here.
+const {LANG,LOCALE,t,tServer,translatePage}=await import(new URL('./rct-i18n.js'+new URL(import.meta.url).search,import.meta.url));
+export {LANG,LOCALE,t,tServer,translatePage};
+// Colour variables come from index.html (light/dark scheme); the values after the comma are fallback colours.
 export const RCT_COLORS={
   solar:'var(--energy-solar-color, #ff9800)',
   stringA:'color-mix(in srgb, var(--energy-solar-color, #ff9800) 75%, white)',
@@ -13,12 +16,12 @@ export const RCT_COLORS={
   own:'color-mix(in srgb, var(--energy-solar-color, #ff9800) 60%, var(--energy-non-fossil-color, #0f9d58))',
   autarky:'var(--energy-non-fossil-color, #0f9d58)'
 };
-// Solarpanel (PV-Strings A/B) für Energiefluss und Technik: SVG-Inhalt im Feld RCT_PANEL.w × RCT_PANEL.h, Farbe = currentColor.
-// Perspektivisch gekipptes Modul mit 3 × 3 Zellen (nach rechts unten dunkler = Lichtreflex) auf einem Ständer.
-// left = linke Modulkante [oben, unten], mit der der Energiefluss den Abstand zum PV-Kreis berechnet.
+// Solar panel (PV strings A/B) for energy flow and system view: SVG content in the box RCT_PANEL.w × RCT_PANEL.h, colour = currentColor.
+// Module tilted in perspective with 3 × 3 cells (darker towards the bottom right = reflection) on a stand.
+// left = left module edge [top, bottom], used by the energy flow to compute the distance to the PV circle.
 export const RCT_PANEL=(()=>{
   const w=32,h=24,top=2,bottom=18,xt=7.5,xb=2,n=3,gap=.045,r=v=>+v.toFixed(2);
-  const pt=(u,v)=>{const l=xt+(xb-xt)*v;return `${r(l+(w-2*l)*u)},${r(top+(bottom-top)*v)}`;};   // u, v: 0..1 im Modul
+  const pt=(u,v)=>{const l=xt+(xb-xt)*v;return `${r(l+(w-2*l)*u)},${r(top+(bottom-top)*v)}`;};   // u, v: 0..1 within the module
   const quad=(u0,v0,u1,v1)=>`M${pt(u0,v0)}L${pt(u1,v0)}L${pt(u1,v1)}L${pt(u0,v1)}Z`;
   let cells='';
   for(let row=0;row<n;row++)for(let col=0;col<n;col++)
@@ -27,14 +30,14 @@ export const RCT_PANEL=(()=>{
     `<g fill="currentColor" stroke="none">${cells}</g>`+
     `<path d="${quad(0,0,1,1)}M16,${bottom}V22M11,22H21" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>`};
 })();
-// Diagrammhöhen (px) der Bilanz (rct-history). wide = Kartenbreite ≥ 600px (PC), narrow = Handy. balance = Leistungsbox, soc = SOC-Box.
+// Chart heights (px) of the balance (rct-history). wide = card width ≥ 600px (PC), narrow = phone. balance = power box, soc = SOC box.
 export const RCT_CHART_H={balance:{wide:330,narrow:251},soc:{wide:119,narrow:77}};
-// Gemeinsame Kacheln unter allen Diagrammen. Oben die Auswahl (gefüllt; der Strich in der Überschrift
-// wiederholt die Auswahlmarke im Diagramm), mit Abstand darunter die Summe (ohne Füllung). Schriftgrößen sind in beiden gleich.
-// Beide Blöcke zeigen dieselben Kacheln in derselben Reihenfolge, damit gleiche Werte untereinander stehen.
-// Kompakt: Name links und Wert rechts in einer Zeile (.trow). Ist die Kachel dafür zu schmal (eigene
-// Container-Abfrage „rcttile“), steht der Wert wie früher unter dem Namen.
-// Die Container sind benannt, weil jede Kachel selbst Container ist und unbenannte Abfragen sonst die Kachel statt des Blocks messen.
+// Shared tiles below all charts. On top the selection (filled; the stroke in the heading repeats the selection mark
+// in the chart), below it with some space the total (not filled). Font sizes are the same in both.
+// Both blocks show the same tiles in the same order, so equal values are aligned vertically.
+// Compact: name on the left and value on the right in one line (.trow). If the tile is too narrow for that (own
+// container query "rcttile"), the value goes below the name.
+// The containers are named because every tile is a container itself and unnamed queries would measure the tile instead of the block.
 export const RCT_TILE_CSS=`
   .tileset{container:rcttiles/inline-size;color:var(--primary-text-color)}
   .tileset[hidden]{display:none}
@@ -49,14 +52,14 @@ export const RCT_TILE_CSS=`
   .tile .trow{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;column-gap:6px}
   .tile strong{flex:none;font-size:15px;font-weight:600;white-space:nowrap}
   .tile small{display:block;font-size:11px;color:var(--secondary-text-color)}
-  /* Kein min-width:0 im Flex-Fall: passt der Name samt Zusatz nicht neben den Wert, bricht der Wert um, statt den Namen zu kürzen */
+  /* No min-width:0 in the flex case: if the name with its addition does not fit next to the value, the value wraps instead of shortening the name */
   .tile .tname{flex:1 1 auto;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
   .tile .tname small{display:inline;font-size:inherit}
   .tile small.strings{font-size:12px}
   .tile small.prev{display:flex;flex-wrap:wrap;justify-content:space-between;column-gap:6px;font-size:12px}
   .tile small.prev span{white-space:nowrap}
   .tile small.prev b{font-weight:600;white-space:nowrap;color:var(--primary-text-color)}
-  /* Schmale Kachel (z. B. drei nebeneinander auf dem Handy): Wert unter den Namen */
+  /* Narrow tile (e.g. three side by side on a phone): value below the name */
   @container rcttile (max-width:150px){
     .tile .trow{display:block}
     .tile strong{display:block;margin-top:1px}
@@ -64,22 +67,22 @@ export const RCT_TILE_CSS=`
   .tiles.selected .tile{background:color-mix(in srgb,var(--tile-color) 16%,var(--card-background-color));border-color:color-mix(in srgb,var(--tile-color) 45%,var(--divider-color))}
   .tiles.total .tile{color:var(--secondary-text-color)}
   .tiles.total strong{color:var(--primary-text-color)}
-  /* Handy: gerade Anzahl zweispaltig, fünf Kacheln als 2 + 3, damit keine Lücke bleibt */
+  /* Phone: even number in two columns, five tiles as 2 + 3 so no gap remains */
   @container rcttiles (max-width:560px){
     .tiles.even{grid-template-columns:repeat(2,minmax(0,1fr))}
     .tiles.five{grid-template-columns:repeat(6,minmax(0,1fr))}
     .tiles.five .tile{grid-column:span 2}
     .tiles.five .tile:nth-child(-n+2){grid-column:span 3}
-    /* Zweite Zeile mit Flussrichtung im Namen: erste und zweite Kachel breiter, SOC schmaler */
+    /* Second row with flow direction in the name: first and second tile wider, SOC narrower */
     .tiles.five.flow{grid-template-columns:repeat(24,minmax(0,1fr))}
     .tiles.five.flow .tile{grid-column:span 9;padding-right:3px}
     .tiles.five.flow .tile:nth-child(-n+2){grid-column:span 12}
     .tiles.five.flow .tile:last-child{grid-column:span 6}
     .tile strong{font-size:14px}
   }`;
-// Kachelblock als HTML. kind: 'selected' (Auswahl) oder 'total' (Summe); title/hint: Überschrift und blasser Zusatz.
-// items: {name, state (Zusatz hinter dem Namen, z. B. „Laden“), value, previous ({text, delta}: Vorjahreswert und Abweichung), strings (PV-Aufteilung A/B, größer als sub), sub: [Zusatzzeilen], color, note (Tooltip)}; alles wird maskiert.
-// Wechselnde Zusatzzeilen leer als ' ' übergeben, damit die Kachelhöhe gleich bleibt. layout 'flow': siehe CSS.
+// Tile block as HTML. kind: 'selected' (selection) or 'total' (sum); title/hint: heading and faint addition.
+// items: {name, state (addition after the name, e.g. "Charging"), value, previous ({text, delta}: previous year value and deviation), strings (PV split A/B, larger than sub), sub: [extra lines], color, note (tooltip)}; everything is escaped.
+// Pass changing extra lines as ' ' when empty so the tile height stays the same. layout 'flow': see CSS.
 export function rctTiles(kind,title,hint,items,layout=''){
   const esc=rctEscape;
   const tile=it=>`<div class="tile" title="${esc(it.note)}" style="--tile-color:${esc(it.color)}">`+
@@ -87,8 +90,8 @@ export function rctTiles(kind,title,hint,items,layout=''){
   return `<div class="thead ${kind}">${kind==='selected'?'<i></i>':''}<span>${esc(title)}</span>${hint?`<small>${esc(hint)}</small>`:''}</div>`+
     `<div class="tiles ${kind}${items.length===5?' five':items.length%2===0?' even':''} ${layout}">${items.map(tile).join('')}</div>`;
 }
-// Zwei-Finger-Zoom (Spreizen = vergrößern, Zusammenziehen = verkleinern). Während der Geste wird nur eine Vorschau
-// (CSS-Skalierung) gezeigt; beim Loslassen wird einmal neu gezeichnet, damit das berührte Element nicht mitten in der Geste ersetzt wird.
+// Two-finger zoom (spread = zoom in, pinch = zoom out). During the gesture only a preview (CSS scaling) is shown;
+// on release it redraws once, so the touched element is not replaced in the middle of the gesture.
 export function rctPinch(el,o){
   let p=null;
   const pt=t=>({d:Math.hypot(t[0].clientX-t[1].clientX,t[0].clientY-t[1].clientY)||1,x:(t[0].clientX+t[1].clientX)/2});
@@ -106,8 +109,8 @@ export function rctPinch(el,o){
   const end=e=>{if(!p||e.touches.length>=2)return;const r=p;p=null;o.commit(r.next,r.x,r.c,r.z0);};
   el.addEventListener('touchend',end);el.addEventListener('touchcancel',end);
 }
-// Doppeltippen (Touch) bzw. Doppelklick (Maus) = Einpassen. Eigene Touch-Erkennung, weil mobile Browser dblclick nicht zuverlässig liefern;
-// Wischen, Gedrückthalten und Zwei-Finger-Gesten zählen nicht als Tipp.
+// Double tap (touch) or double click (mouse) = fit. Own touch detection because mobile browsers do not deliver dblclick reliably;
+// swiping, long press and two-finger gestures do not count as a tap.
 export function rctDoubleTap(el,fn){
   let last=0,lx=0,ly=0,sx=0,sy=0,t0=0,moved=false,multi=false;
   el.addEventListener('touchstart',e=>{if(e.touches.length>1){multi=true;return;}const t=e.touches[0];sx=t.clientX;sy=t.clientY;t0=Date.now();moved=false;},{passive:true});
@@ -121,100 +124,97 @@ export function rctDoubleTap(el,fn){
   });
   el.addEventListener('dblclick',e=>{e.preventDefault();fn();});
 }
-// Text für innerHTML/SVG maskieren.
+// Escape text for innerHTML/SVG.
 export function rctEscape(value) {
   return String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 }
-// Leistung für alle Ansichten gleich: unter 1000 W ganze Watt, darüber kW mit zwei Stellen (ab 10 kW einer). Betrag, ohne Vorzeichen.
+// Power the same in all views: below 1000 W whole watts, above kW with two decimals (from 10 kW one). Absolute value, without sign.
 export function rctPower(w){
   if(w===null||w===undefined||!Number.isFinite(Number(w)))return '–';
   const a=Math.abs(w),d=a>=9995?1:2;
-  return Math.round(a)>=1000?(a/1000).toLocaleString('de-DE',{minimumFractionDigits:d,maximumFractionDigits:d})+' kW':Math.round(a)+' W';
+  return Math.round(a)>=1000?(a/1000).toLocaleString(LOCALE,{minimumFractionDigits:d,maximumFractionDigits:d})+' kW':Math.round(a)+' W';
 }
-// Speichernutzung (Technik): Heatmap mit einem Feld je ISO-Woche, eine Zeile je Jahr. weeks aus /api/battery/usage:
-// [[Montag „JJJJ-MM-TT“, Nutzung 0..1 oder null, Ø Tief, Ø Hoch, gültige Tage, Kalibriertage, geliefert kWh oder null], ...]; today und sel (gewählte
-// Woche) als Montag bzw. Tag „JJJJ-MM-TT“. Nutzung je Tag aus der Phase vom Ladehoch bis zum nächsten Ladehoch (über Nacht);
-// 1 = an jedem Tag einmal bis voll (97 %) geladen und danach bis leer (7 %) entladen, siehe rct_store.record_soc_phases.
-const D_MS=864e5,dow=t=>(new Date(t).getUTCDay()+6)%7;  // Mo = 0
+// Battery usage (system view): heatmap with one field per ISO week, one row per year. weeks from /api/battery/usage:
+// [[Monday "YYYY-MM-DD", usage 0..1 or null, Ø low, Ø high, valid days, calibration days, delivered kWh or null], ...]; today and sel (chosen
+// week) as Monday or day "YYYY-MM-DD". Usage per day from the phase from charge peak to the next charge peak (overnight);
+// 1 = charged to full (97 %) once every day and then discharged to empty (7 %), see rct_store.record_soc_days.
+const D_MS=864e5,dow=t=>(new Date(t).getUTCDay()+6)%7;  // Mon = 0
 const isoDay=t=>new Date(t).toISOString().slice(0,10);
 export function rctIsoWeek(day){const t=Date.parse(day)-dow(Date.parse(day))*D_MS+3*D_MS,y=new Date(t).getUTCFullYear();
-  return [y,Math.floor((t-Date.UTC(y,0,1))/(7*D_MS))+1];}  // [Jahr, KW] nach dem Donnerstag der Woche
+  return [y,Math.floor((t-Date.UTC(y,0,1))/(7*D_MS))+1];}  // [year, week] by the Thursday of the week
 export function rctMonday(day){const t=Date.parse(day);return isoDay(t-dow(t)*D_MS);}
-// Farbstufe: 0 = gar nicht genutzt, 1..5 = je angefangene 20 %, null = kein Wert
+// Colour level: 0 = not used at all, 1..5 = per started 20 %, null = no value
 export function rctUsageLevel(v){return v===null||v===undefined?null:v<=0?0:Math.min(5,Math.floor(v*5)+1);}
-// year = gezeigtes ISO-Jahr (null = das jüngste). Kopf mit einer festen Zeile (notfalls gekürzt), damit die Karte beim
-// Wählen nicht springt. legend = Index des überfahrenen Legendenfelds: Ein Schild über der Legende erklärt die Farbe.
-// help: „?“ am Titel überfahren/angetippt, dann erklärt ein Kasten die Rechnung (USE_HELP).
-// Die gewählte Woche trägt ein Schild „KW n“. Kein title: Die Technik-Ansicht wird laufend neu aufgebaut, Browser-Tooltips erschienen nie.
-// Werte sind Wochenmittel der Phasen (Hoch minus Tief), nicht der SoC selbst: Die Texte sagen das ausdrücklich.
-const USE_LEGEND=[['u0','Ø 0 % je Tag: stand still, immer voll oder leer'],['u1','Ø unter 20 % je Tag geladen und entladen'],
-  ['u2','Ø 20–39 % je Tag geladen und entladen'],['u3','Ø 40–59 % je Tag geladen und entladen'],
-  ['u4','Ø 60–79 % je Tag geladen und entladen'],['u5','Ø 80–100 % je Tag: fast täglich ganz leer und voll']];
-const USE_HELP='Je Tag zählt, wie weit der Speicher nach dem Laden wieder entladen wurde, auch über Nacht: vom höchsten Ladestand '+
-  'des Tages bis zum tiefsten vor dem nächsten Laden, gemessen am nutzbaren Bereich von 7 % (leer) bis 97 % (voll). '+
-  'Beispiel: 52 % → am Morgen 7 % ergibt 50 %. Ein Feld zeigt den Durchschnitt der Tage dieser Woche. '+
-  '100 % = jeden Tag einmal ganz voll und danach ganz leer, 0 % = nicht geladen oder nicht entladen. Kalibrierungen (K) zählen nicht. '+
-  'Darunter die Tage der Woche mit den kWh, die der Speicher dabei geliefert hat (schraffiert = zu wenig Werte). Der jüngste Tag ist vorläufig, bis wieder geladen wird.';
-// Fett oben im Erklärkasten: wozu die Kachel da ist (Vorgabe des Nutzers: nur dort, nicht immer sichtbar)
-const USE_DESC='Schätzt ab, wie gut der Speicher genutzt wurde. Je grüner, desto besser wurde die gesamte Kapazität genutzt.';
+// year = ISO year shown (null = the most recent). Head with one fixed line (shortened if needed) so the card does not
+// jump when choosing. legend = index of the hovered legend field: a label above the legend explains the colour.
+// help: "?" at the title hovered/tapped, then a box explains the calculation (USE_HELP).
+// The chosen week carries a label "Week n". No title: the system view is rebuilt constantly, browser tooltips never appeared.
+// Values are weekly means of the phases (high minus low), not the SoC itself: the texts say so explicitly.
+const USE_LEGEND=[['u0',t('Ø 0 % per day: idle, always full or empty')],['u1',t('Ø under 20 % charged and discharged per day')],
+  ['u2',t('Ø 20–39 % charged and discharged per day')],['u3',t('Ø 40–59 % charged and discharged per day')],
+  ['u4',t('Ø 60–79 % charged and discharged per day')],['u5',t('Ø 80–100 % per day: almost daily completely empty and full')]];
+const USE_HELP=t('For each day it counts how far the battery was discharged again after charging, also overnight: from the highest state of charge of the day to the lowest before the next charge, measured on the usable range from 7 % (empty) to 97 % (full). Example: 52 % → 7 % in the morning gives 50 %. A field shows the average of the days of that week. 100 % = completely full and then completely empty once every day, 0 % = not charged or not discharged. Calibrations (C) do not count. Below are the days of the week with the kWh the battery delivered (hatched = too few values). The most recent day is provisional until the next charge.');
+// Bold at the top of the explanation box: what the tile is for (on purpose only there, not always visible)
+const USE_DESC=t('Estimates how well the battery was used. The greener, the better the whole capacity was used.');
 export function rctUsageHeatmap(weeks,today,sel,year=null,legend=null,help=false){
   if(!weeks.length)return '';
-  const pct=v=>Math.round(v*100)+' %',kwh=v=>v.toLocaleString('de-DE',{minimumFractionDigits:1,maximumFractionDigits:1})+' kWh',now=rctMonday(today),by=new Map(weeks.map(w=>[w[0],w]));
+  const pct=v=>Math.round(v*100)+' %',kwh=v=>v.toLocaleString(LOCALE,{minimumFractionDigits:1,maximumFractionDigits:1})+' kWh',now=rctMonday(today),by=new Map(weeks.map(w=>[w[0],w]));
   const y0=rctIsoWeek(weeks[0][0])[0],y1=Math.max(rctIsoWeek(weeks.at(-1)[0])[0],rctIsoWeek(now)[0]);
   const y=Math.min(y1,Math.max(y0,year??y1));
-  // Kopf: Werte der Woche ohne KW (die zeigt der Tooltip des Felds)
-  // kWh auch ohne gültigen Tag (Lücken im SoC-Verlauf, nur Kalibriertage): Der Zähler gilt trotzdem
-  const info=(day,w)=>(!w?'keine Daten':(w[1]===null?'nur unvollständige Tage':`Ø je Tag ${pct(w[1])} genutzt`)+
-    (w[6]==null?'':` · ${kwh(w[6])} geliefert`))+(day===now?' (läuft)':'');
-  // 4 Zeilen = Quartale: KW 1–13, 14–26, 27–39, 40–52 (53); Zahl im Feld = Nutzung in %
+  // Head: values of the week without week number (shown by the label of the field)
+  // kWh also without a valid day (gaps in the SoC history, only calibration days): the counter still applies
+  const info=(day,w)=>(!w?t('no data'):(w[1]===null?t('only incomplete days'):t('Ø {p} used per day',{p:pct(w[1])}))+
+    (w[6]==null?'':t(' · {kwh} delivered',{kwh:kwh(w[6])})))+(day===now?t(' (running)'):'');
+  // 4 rows = quarters: weeks 1–13, 14–26, 27–39, 40–52 (53); number in the field = usage in %
   const j4=Date.UTC(y,0,4),first=j4-dow(j4)*D_MS,n=rctIsoWeek(`${y}-12-28`)[1];
   let cells='';
   for(let q=0;q<4;q++){
-    cells+=`<span class="uq" title="${['Januar–März','April–Juni','Juli–September','Oktober–Dezember'][q]}">Q${q+1}</span>`;
+    cells+=`<span class="uq" title="${[t('January–March'),t('April–June'),t('July–September'),t('October–December')][q]}">Q${q+1}</span>`;
     for(let k=q*13;k<q*13+14;k++){
       const day=isoDay(first+k*7*D_MS);
       if(k>=(q<3?q*13+13:n)||day>now){cells+='<i></i>';continue;}
       const w=by.get(day),lv=rctUsageLevel(w?.[1]);
       const cls=(lv!==null?'u'+lv:w?'un':'ue')+(day===now?' ur':'')+(day===sel?' us':'');
       cells+=`<i class="${cls}" data-w="${day}">${lv===null?'':Math.round(w[1]*100)}`+
-        (day===sel?`<b class="utip${q?'':' low'}">KW ${rctIsoWeek(day)[1]}</b>`:'')+'</i>';
+        (day===sel?`<b class="utip${q?'':' low'}">${t('Week {n}',{n:rctIsoWeek(day)[1]})}</b>`:'')+'</i>';
     }
   }
   const last=[...weeks].reverse().find(w=>w[1]!==null&&rctIsoWeek(w[0])[0]===y);
-  const head=sel&&rctIsoWeek(sel)[0]===y?info(sel,by.get(sel)):'';  // ohne gewählte Woche leer (Zeile bleibt)
-  // Tage der Woche darunter, immer sichtbar (Karte springt nicht): gewählte Woche, sonst die laufende bzw. die letzte des Jahrs
+  const head=sel&&rctIsoWeek(sel)[0]===y?info(sel,by.get(sel)):'';  // empty without a chosen week (the line stays)
+  // days of the week below, always visible (card does not jump): chosen week, otherwise the current one or the last of the year
   const wk=sel&&rctIsoWeek(sel)[0]===y?sel:rctIsoWeek(now)[0]===y?now:[...weeks].reverse().find(w=>rctIsoWeek(w[0])[0]===y)?.[0];
   const days=wk?rctUsageDays(wk,by.get(wk),today):'';
   const btn=(to,txt,label)=>`<button type="button" data-uyear="${to}" aria-label="${label}"${to<y0||to>y1?' disabled':''}>${txt}</button>`;
-  return `<div class="bat use"><div class="bhead"><b>Speicher\u00adnutzung<button type="button" class="uhelp${help?' on':''}" aria-label="${USE_DESC} So wird gerechnet: ${USE_HELP}">?</button></b>`+
-    `<span class="uyears">${btn(y-1,'‹','Jahr zurück')}<b>${y}</b>${btn(y+1,'›','Jahr vor')}</span></div>`+
-    // ubody: Bezug für den Erklärkasten, er liegt über dem Diagramm direkt unter dem Kopf (die Karte springt nicht)
+  return `<div class="bat use"><div class="bhead"><b>${t('Battery usage')}<button type="button" class="uhelp${help?' on':''}" aria-label="${USE_DESC} ${t('How it is calculated:')} ${USE_HELP}">?</button></b>`+
+    `<span class="uyears">${btn(y-1,'‹',t('Previous year'))}<b>${y}</b>${btn(y+1,'›',t('Next year'))}</span></div>`+
+    // ubody: reference for the explanation box, which lies over the chart directly below the head (the card does not jump)
     `<div class="ubody">`+(help?`<div class="uhelpbox"><b>${USE_DESC}</b>${USE_HELP}</div>`:'')+`<div class="uinfo">${head}</div>`+
-    `<div class="ucells" role="img" aria-label="Speichernutzung je Woche ${y}${last?`, KW ${rctIsoWeek(last[0])[1]}: `+info(last[0],last):''}">${cells}</div>`+days+
+    `<div class="ucells" role="img" aria-label="${t('Battery usage per week {y}',{y})}${last?`, ${t('Week {n}',{n:rctIsoWeek(last[0])[1]})}: `+info(last[0],last):''}">${cells}</div>`+days+
     `<div class="ulegend">${USE_LEGEND[legend]?`<b class="utip lg">${USE_LEGEND[legend][1]}</b>`:''}<span>0 %</span>${USE_LEGEND.map(([c],i)=>`<i class="${c}${i===legend?' us':''}" data-l="${i}"></i>`).join('')}<span>100 %</span></div></div></div>`;
 }
-// Tage Mo..So einer Woche (w[7] aus /api/battery/usage: [Nutzung oder null, geliefert kWh der Phase oder null, Art]) als Kästchen
-// wie in der Heatmap, darunter die gelieferten kWh. Art „teil“ schraffiert, „kal“ (Kalibrierladung) mit K, „offen“ (Phase läuft
-// noch) mit dem vorläufigen Wert, ohne Wert und ohne SoC leer, Zukunft ohne Feld.
+// Days Mon..Sun of a week (w[7] from /api/battery/usage: [usage or null, delivered kWh of the phase or null, kind]) as boxes
+// like in the heatmap, below them the delivered kWh. Kind "teil" (partial) hatched, "kal" (calibration charge) with C, "offen"
+// (phase still running) with the provisional value, without value and without SoC empty, future without a field.
+const WEEKDAYS=LANG==='de'?['Mo','Di','Mi','Do','Fr','Sa','So']:['Mo','Tu','We','Th','Fr','Sa','Su'];
 export function rctUsageDays(monday,w,today){
-  const t=Date.parse(monday);
+  const t0=Date.parse(monday);
   let top='<span></span>',mid='<span class="ul">%</span>',bot='<span class="ul">kWh</span>';
   for(let i=0;i<7;i++){
-    const day=isoDay(t+i*D_MS),[u,e,k]=w?.[7]?.[i]??[null,null,null],lv=k==='ok'||k==='offen'?rctUsageLevel(u):null;
-    top+=`<span>${['Mo','Di','Mi','Do','Fr','Sa','So'][i]} ${+day.slice(8)}.</span>`;
+    const day=isoDay(t0+i*D_MS),[u,e,k]=w?.[7]?.[i]??[null,null,null],lv=k==='ok'||k==='offen'?rctUsageLevel(u):null;
+    top+=`<span>${WEEKDAYS[i]} ${+day.slice(8)}${LANG==='de'?'.':''}</span>`;
     if(day>today){mid+='<i></i>';bot+='<span></span>';continue;}
     const cls=(lv!==null?'u'+lv:k==='teil'?'un':'ue')+(day===today?' ur':'');
-    mid+=`<i class="${cls}">${lv!==null?Math.round(u*100):k==='kal'?'K':''}</i>`;
-    bot+=`<span>${e==null?'–':e.toLocaleString('de-DE',{minimumFractionDigits:1,maximumFractionDigits:1})}</span>`;
+    mid+=`<i class="${cls}">${lv!==null?Math.round(u*100):k==='kal'?t('C'):''}</i>`;
+    bot+=`<span>${e==null?'–':e.toLocaleString(LOCALE,{minimumFractionDigits:1,maximumFractionDigits:1})}</span>`;
   }
   return `<div class="udays">${top}${mid}${bot}</div>`;
 }
-// Rücksprung-Knopf („‹ 2026“) in den Bedienleisten von Statistik und Bilanz.
+// Back button ("‹ 2026") in the control bars of statistics and balance.
 export const RCT_UP_CSS=`.controls .up{flex:none;font-size:12px;padding:2px 9px 2px 6px;min-height:24px;border-radius:9px;white-space:nowrap;border:1px solid color-mix(in srgb,var(--primary-color,#03a9f4) 45%,transparent);background:color-mix(in srgb,var(--primary-color,#03a9f4) 13%,transparent)}
-  /* Handy: Knöpfe der Bedienleiste höher, damit sie sich besser treffen lassen */
+  /* Phone: control bar buttons taller so they are easier to hit */
   @media (max-width:759px){.controls button:not(#_){min-height:34px;padding-left:9px;padding-right:9px}}`;
-// Kontextmenü (Rechtsklick bzw. gedrückt halten) an der Stelle x/y. items: {text, sub, run}; ohne run nicht wählbar.
-// Hängt am body (eigenes Shadow-DOM), damit es das Neuzeichnen der Karten übersteht und nicht abgeschnitten wird.
+// Context menu (right click or long press) at x/y. items: {text, sub, run}; without run not selectable.
+// Attached to the body (own shadow DOM) so it survives redrawing the cards and is not clipped.
 let rctMenuEl=null;
 export function rctCloseMenu(){if(rctMenuEl)rctMenuEl.hidden=true;}
 export function rctMenu(x,y,title,items){
@@ -249,14 +249,14 @@ export function rctMenu(x,y,title,items){
   rctMenuEl.style.top=Math.max(6,Math.min(y+4,innerHeight-rctMenuEl.offsetHeight-6))+'px';
   menu.querySelector('button:enabled')?.focus({preventScroll:true});
 }
-// Lokaler Tagesschlüssel „JJJJ-MM-TT“ zu einem Zeitpunkt.
+// Local day key "YYYY-MM-DD" for a point in time.
 export function rctDayKey(value) {
   const d = new Date(value);
   return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
 }
-// Umkehrung von rctDayKey: Tagesschlüssel → lokales Datum 00:00.
+// Inverse of rctDayKey: day key → local date 00:00.
 export function rctDateForKey(key) { const [y,m,d]=key.split("-").map(Number); return new Date(y,m-1,d); }
-// Horizontales Scrollen nur zulassen, wenn der Inhalt breiter als der Container ist. Gibt zurück, ob er überläuft.
+// Allow horizontal scrolling only if the content is wider than the container. Returns whether it overflows.
 export function rctSyncScroll(container){
   if(!container)return;
   const overflow=container.scrollWidth-container.clientWidth>1;
@@ -265,10 +265,10 @@ export function rctSyncScroll(container){
   if(!overflow)container.scrollLeft=0;
   return overflow;
 }
-// Anteil der Diagrammhöhe, den der gestauchte Bereich oberhalb eines Achsenbruchs einnimmt.
+// Share of the chart height taken by the compressed range above an axis break.
 export const RCT_AXIS_BREAK_FRAC=.3;
-// Runde Teilstriche zwischen a und b (~parts Abschnitte). Enden in force werden immer beschriftet und
-// verdrängen zu nahe Teilstriche; die übrigen Enden nur, wenn sie nicht zu nah an einem Teilstrich liegen.
+// Round ticks between a and b (~parts sections). Ends in force are always labelled and push out ticks that are too
+// close; the other ends only if they are not too close to a tick.
 function rctTicks(a,b,parts,force){
   const raw=(b-a)/parts,step=[100,200,500,1000,2000,5000,10000].find(s=>s>=raw)||10000;
   let ticks=[];for(let v=Math.ceil(a/step)*step;v<=b;v+=step)ticks.push(v||0);
@@ -278,12 +278,12 @@ function rctTicks(a,b,parts,force){
   }
   return {step,ticks};
 }
-// y-Achse für Leistungsdiagramme (W). Enden ohne Zusatzpuffer auf die nächsten 100 W über Max/unter Min
-// gerundet, damit die Diagrammhöhe maximal genutzt wird; Beschriftung auf runden Schritten.
-// breakAt (W, optional): Achsenbruch. Bis breakAt linear im unteren Teil der Höhe, darüber bis zum Maximum
-// gestaucht in die oberen RCT_AXIS_BREAK_FRAC. So bleibt der Alltag gut lesbar, und einzelne hohe Spitzen
-// (Wallbox, Herd) werden trotzdem ganz gezeigt statt abgeschnitten.
-// Ergebnis: pos(v) = Lage von v als Anteil der Höhe von oben (0 = oben, 1 = unten); brk = Bruchstelle oder null.
+// y axis for power charts (W). Ends rounded without extra padding to the next 100 W above max/below min, so the
+// chart height is used fully; labels on round steps.
+// breakAt (W, optional): axis break. Up to breakAt linear in the lower part of the height, above it up to the maximum
+// compressed into the upper RCT_AXIS_BREAK_FRAC. This keeps everyday values readable while single high peaks
+// (wallbox, stove) are still shown in full instead of being clipped.
+// Result: pos(v) = position of v as a share of the height from the top (0 = top, 1 = bottom); brk = break point or null.
 export function rctAxis(values,signed,breakAt){
   let min=0,max=0;for(const v of values)if(Number.isFinite(v)){min=Math.min(min,v);max=Math.max(max,v);}
   const hi=Math.max(100,Math.ceil(max/100)*100),lo=signed&&min<0?Math.floor(min/100)*100:0;
@@ -299,8 +299,8 @@ export function rctAxis(values,signed,breakAt){
   };
   return {lo,hi,ticks:[...new Set([...lower,...upper])],brk,pos};
 }
-// Kennzeichnung eines Achsenbruchs im SVG: gestauchter Bereich leicht hinterlegt, Bruchstelle als
-// gestrichelte Linie und Doppelstrich an der y-Achse. y = Pixel-Lage eines Werts, x0/x1 = Plotbreite.
+// Marking of an axis break in the SVG: compressed range lightly shaded, break point as a dashed line and a double
+// stroke at the y axis. y = pixel position of a value, x0/x1 = plot width.
 export function rctAxisBreak(ax,y,x0,x1,color){
   if(ax.brk===null)return '';
   const yt=y(ax.hi),yb=y(ax.brk);
