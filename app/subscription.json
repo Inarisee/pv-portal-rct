@@ -616,7 +616,7 @@
    }
   ],
   "extra": {
-   "_info": "NOT observed from the portal in this cycle (only in session 1): monthly/yearly counters and calibration for the dashboard, in the same 300 s package; plus the battery total counters (subscribed, here as a fallback in case the inverter does not send them by itself)",
+   "_info": "Not part of the portal's cycle: monthly/yearly counters and calibration for the dashboard, in the same 300 s package; plus the battery total counters (subscribed, here as a fallback in case the inverter does not send them by itself)",
    "oids": [
     {
      "oid": "5570401B",
