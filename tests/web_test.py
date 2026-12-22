@@ -1,9 +1,9 @@
 """
-Test der Diagramme (app/web/) in einem echten Browser ohne Fenster (Edge oder Chrome), ohne NAS und ohne Logger.
+Test of the charts (app/web/) in a real headless browser (Edge or Chrome), without a server and without the logger.
 
-  python tests/web_test.py            # bei Änderungen an app/ (siehe README, Deploy); Exit-Code 0 = alles OK
+  python tests/web_test.py            # after changes to app/web/; exit code 0 = all OK
 
-Die Prüfungen stehen in tests/web_test.html. Eigener Port und eigenes Browserprofil: darf neben e2e_test.py laufen.
+The checks are in tests/web_test.html. Own port and own browser profile: may run alongside e2e_test.py.
 """
 import http.server
 import os
@@ -15,7 +15,7 @@ import threading
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(HERE, "..", "app", "web")
-TIMEOUT = 45  # s für Start des Browsers und alle Prüfungen
+TIMEOUT = 45  # s for starting the browser and all checks
 CANDIDATES = [os.path.join(os.environ.get(base, ""), *path) for base in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA")
               for path in (("Microsoft", "Edge", "Application", "msedge.exe"), ("Google", "Chrome", "Application", "chrome.exe"))]
 result, done = [], threading.Event()
@@ -54,7 +54,7 @@ def main():
     browser = next((p for p in CANDIDATES if os.path.isfile(p)), None) or next(
         filter(None, map(shutil.which, ("google-chrome", "chromium", "microsoft-edge"))), None)
     if not browser:
-        sys.exit("ABBRUCH: weder Edge noch Chrome gefunden, Diagramme nicht geprüft.")
+        sys.exit("ABORT: neither Edge nor Chrome found, charts not checked.")
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
@@ -64,10 +64,10 @@ def main():
         done.wait(TIMEOUT)
         process.terminate()
         process.wait(10)
-    text = result[0] if result else f"FEHL keine Antwort des Browsers nach {TIMEOUT} s"
+    text = result[0] if result else f"FAIL no response from the browser after {TIMEOUT} s"
     print(text)
-    ok = bool(result) and "FEHL" not in text
-    print("ERGEBNIS:", "alles OK" if ok else "FEHLER")
+    ok = bool(result) and "FAIL" not in text
+    print("RESULT:", "all OK" if ok else "FAILED")
     return 0 if ok else 1
 
 
