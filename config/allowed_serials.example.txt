@@ -8,7 +8,7 @@
 #   The PIN itself never goes into this file. PIN: 6–64 characters, no spaces and no #.
 #   Without a PIN hash: the inverter may send data, but nobody can log in to the dashboard.
 #   New PIN hash = all existing logins for this inverter become invalid.
-#   Users can change their PIN in the dashboard; a new hash here replaces it again (= PIN reset).
+#   Users can change their PIN in the dashboard; rct_access add with a new PIN replaces it again (= PIN reset).
 # If the file is missing or empty, no inverter is accepted.
 # For testing only: ALLOW_ALL=1 accepts all inverters while the file is missing (no login possible then).
 00AB12345678  pbkdf2_sha256$200000$7e08b30ac5130d44169deeb4ffbb41b1a62b3aa03b4817070f4dd0e161b77813  # example (PIN 482913)

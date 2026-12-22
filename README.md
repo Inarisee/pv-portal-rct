@@ -224,7 +224,7 @@ The logger backs up the database daily from 2 a.m. to `data/backup/` and keeps 3
 | `data/security.log` | logins and rejected connections ([entries](docs/security.md#security-log)) |
 | `docker compose logs -f` | errors only |
 
-If the inverter does not connect: is its serial number in the approval list? Can the inverter reach port 8899 (firewall of the Docker host)? Rejected connections are listed in `data/security.log`.
+If the inverter does not connect: is its serial number in the approval list (`rct_access list`, see [Managing inverters and PINs](#managing-inverters-and-pins))? Can the inverter reach port 8899 (firewall of the Docker host)? Rejected connections are listed in `data/security.log`.
 
 ## Documentation
 
