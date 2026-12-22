@@ -6,7 +6,7 @@ Adds details to the [README](../README.md). Approving inverters and managing PIN
 
 - Port 8899 only accepts inverters whose serial number is in the list. Other connections are closed without storing anything.
 - If the file is missing or empty, nobody is accepted (for testing: `ALLOW_ALL=1`, only takes effect while the file is missing).
-- It lives in `data/allowed_serials.txt` and contains only the hash of the PIN (PBKDF2-SHA256), never the PIN itself, created as described in the [README](../README.md#managing-inverters-and-pins).
+- It lives in `data/allowed_serials.txt` and contains only the hash of the PIN (PBKDF2-SHA256), never the PIN itself, entered with `python -m rct_access add` as described in the [README](../README.md#managing-inverters-and-pins). The command asks for the PIN without showing it, so it ends up neither in the shell history nor in the process list.
 - The logger rereads the list on every connection and login. A removed inverter stays connected until it reconnects.
 
 ## Dashboard login

@@ -49,11 +49,13 @@ jobs:
       - name: Build the image
         run: docker compose build
 
-      - name: PIN hash command from the README
+      - name: Approve an inverter as in the README (rct_access)
         run: |
           mkdir data  # owned by the runner user, like data/ of a normal host user
-          docker compose run --rm --no-deps rct-logger python -c "from rct_inverter import hash_pin; print(hash_pin('SERIALNUMBER', 'PIN'))" | tee hash.txt
-          grep -Eq '^pbkdf2_sha256\$[0-9]+\$[0-9a-f]{64}$' hash.txt
+          echo 'Secret-42' | docker compose run --rm --no-deps -T rct-logger python -m rct_access add TEST00000001 "roof south"
+          cat data/allowed_serials.txt
+          grep -Eq '^TEST00000001  pbkdf2_sha256\$200000\$[0-9a-f]{64}  # roof south$' data/allowed_serials.txt
+          docker compose run --rm --no-deps -T rct-logger python -m rct_access list | grep -q '^TEST00000001 .*PIN .*roof south$'
 
       - name: Container starts, answers /health and writes to data/
         run: |

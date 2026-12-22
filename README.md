@@ -31,7 +31,7 @@ Your data stays with you, even if the manufacturer's portal is down or shut down
 ```bash
 git clone https://github.com/Inarisee/pv-portal-rct.git && cd pv-portal-rct && mkdir data
 docker compose build
-# add your serial number and PIN hash to data/allowed_serials.txt (step 3)
+docker compose run --rm --no-deps rct-logger python -m rct_access add SERIALNUMBER   # asks for a PIN (step 3)
 docker compose up -d
 # in the RCT Power app: portal server = IP of this machine, port 8899
 ```
@@ -120,19 +120,13 @@ docker compose build
 
 ### 3. Approve your inverter
 
-The logger only accepts inverters listed in `data/allowed_serials.txt`. First create the hash of the PIN you want (6–64 characters, no spaces and no `#`):
+The logger only accepts inverters listed in the approval list `data/allowed_serials.txt`. Add yours with its serial number and an optional comment:
 
 ```bash
-docker compose run --rm --no-deps rct-logger python -c "from rct_inverter import hash_pin; print(hash_pin('SERIALNUMBER', 'PIN'))"
+docker compose run --rm --no-deps rct-logger python -m rct_access add SERIALNUMBER "roof south"
 ```
 
-The PIN is part of the command and would end up in your shell history. In bash, start the line with a space to keep it out (works if `HISTCONTROL` contains `ignorespace`, the default on Debian and Ubuntu).
-
-Then add one line per inverter to `data/allowed_serials.txt` (template: [`config/allowed_serials.example.txt`](config/allowed_serials.example.txt)):
-
-```text
-SERIALNUMBER  pbkdf2_sha256$200000$…  # comment, e.g. roof south
-```
+The command asks twice for the PIN you want to log in with (6–64 characters, no spaces and no `#`) without showing it, and enters only its hash in the list. Repeat it for each further inverter. More commands under [Managing inverters and PINs](#managing-inverters-and-pins).
 
 ### 4. Start
 
@@ -194,14 +188,17 @@ Apply with `docker compose up -d`. Set `TZ` if you do not live in the Central Eu
 
 The approval list `data/allowed_serials.txt` decides which inverters may send data and which PIN logs in to each. The logger rereads it on every connection and login, no restart needed. If you have several logins, you can add and switch between them in the gear menu.
 
+Manage it with `rct_access`, in the project folder. Each command starts with `docker compose run --rm --no-deps rct-logger python -m rct_access`, shortened to `rct_access` below:
+
 | Task | How |
 |---|---|
+| Approve an inverter | `rct_access add SERIALNUMBER "comment"` |
+| Forgotten PIN | `rct_access add SERIALNUMBER` again: sets a new PIN, keeps the comment, and also replaces a PIN set in the dashboard |
+| Remove an inverter | `rct_access remove SERIALNUMBER`; its logins become invalid immediately |
+| Show the list | `rct_access list` (serial numbers and comments, no hashes) |
 | Change your own PIN | "Change password" in the dashboard (gear menu) |
-| Forgotten PIN | create a new hash and put it in the list; it also replaces a PIN set in the dashboard |
-| Inverter without login | line with the serial number only: it may send data, but nobody can log in |
-| Remove an inverter | delete the line; its logins become invalid immediately |
 
-Only the hash goes into the list, never the PIN itself. Treat serial numbers as confidential, they are the dashboard user name ([known limitations](docs/security.md#known-limitations)).
+Only the hash goes into the list, never the PIN itself. The list is a text file (format: [`config/allowed_serials.example.txt`](config/allowed_serials.example.txt)), so you can also edit it by hand, for example to approve an inverter without a login. If the command created it, it belongs to root, because the container runs as root. Treat serial numbers as confidential, they are the dashboard user name ([known limitations](docs/security.md#known-limitations)).
 
 ## Retention and backup
 

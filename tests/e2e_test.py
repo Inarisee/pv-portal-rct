@@ -217,6 +217,54 @@ async def fake_inverter(serial, seconds, lock_db_at=None):
     return sent, closed
 
 
+def access_cli_tests():
+    """rct_access: manage the approval list by command (enter hash, replace, remove, other lines unchanged)."""
+    import rct_access
+    path = os.path.join(WORK, "allowed_cli.txt")
+    check("rct_access: new list with header and entry", not rct_access.add_entry(path, "test00000009", "Secret-42", "roof south")
+          and open(path, encoding="utf-8").read() == rct_access.HEADER + f"TEST00000009  {hash_pin('TEST00000009', 'Secret-42')}  # roof south\n")
+    with open(path, "a", encoding="utf-8") as f:
+        f.write("# own comment\nTEST00000010\n")
+    replaced = rct_access.add_entry(path, "TEST00000009", "New-PIN-7")
+    lines = open(path, encoding="utf-8").read().splitlines()
+    check("rct_access: existing entry replaced, comment, other lines and order stay",
+          replaced and lines[2:] == [f"TEST00000009  {hash_pin('TEST00000009', 'New-PIN-7')}  # roof south",
+                                     "# own comment", "TEST00000010"], lines)
+    saved, cache = rct_inverter.ALLOWED_FILE, rct_inverter._access_cache
+    rct_inverter.ALLOWED_FILE = path
+    try:
+        check("rct_access: logger reads the entry, new PIN matches",
+              rct_inverter.check_pin("TEST00000009", "New-PIN-7", rct_inverter.access_list()["TEST00000009"])
+              and rct_inverter.access_list()["TEST00000010"] == "")
+    finally:
+        rct_inverter.ALLOWED_FILE, rct_inverter._access_cache = saved, cache
+    check("rct_access: list without hashes", rct_access.entries(path) == [("TEST00000009", True, "roof south"), ("TEST00000010", False, "")])
+    bad = []
+    for serial, pin in (("TEST00000009", "short"), ("TEST00000009", "with space"), ("TEST00000009", "with#hash"),
+                        ("TEST00000009", "x" * 65), ("too-short", "Secret-42")):
+        try:
+            rct_access.add_entry(path, serial, pin)
+            bad.append((serial, pin))
+        except rct_access.UsageError:
+            pass
+    check("rct_access: invalid PIN or serial number rejected, list unchanged",
+          not bad and open(path, encoding="utf-8").read().splitlines()[2:] == lines[2:], bad)
+    check("rct_access: remove", rct_access.remove_entry(path, "test00000010") and not rct_access.remove_entry(path, "TEST00000010")
+          and [s for s, _, _ in rct_access.entries(path)] == ["TEST00000009"])
+    # called as in the container: PIN via stdin (no terminal), file via DB_PATH
+    os.makedirs(os.path.join(WORK, "cli"), exist_ok=True)  # in the container: /data
+    cli_env = dict(os.environ, DB_PATH=os.path.join(WORK, "cli", "rct.sqlite"), PYTHONIOENCODING="utf-8")
+    r = subprocess.run([sys.executable, "-m", "rct_access", "add", "TEST00000011", "by", "command"], cwd=APP, input="Secret-99\n",
+                       capture_output=True, text=True, encoding="utf-8", env=cli_env)
+    cli = os.path.join(WORK, "cli", "allowed_serials.txt")
+    check("rct_access: command enters the hash (PIN via stdin)", r.returncode == 0 and os.path.exists(cli)
+          and f"TEST00000011  {hash_pin('TEST00000011', 'Secret-99')}  # by command" in open(cli, encoding="utf-8").read(),
+          r.stdout + r.stderr)
+    r = subprocess.run([sys.executable, "-m", "rct_access", "add", "TEST00000011"], cwd=APP, input="short\n",
+                       capture_output=True, text=True, encoding="utf-8", env=cli_env)
+    check("rct_access: command with too short PIN: exit code 2, error message", r.returncode == 2 and "PIN" in r.stderr, r.stderr)
+
+
 def closed_within(sock, seconds):
     """True if the logger closes the connection within `seconds` (incoming queries are read)."""
     sock.settimeout(0.5)
@@ -1140,6 +1188,7 @@ async def main():
     soc_usage_tests()
     compact_lock_tests()
     robustness_tests()
+    access_cli_tests()
     await slow_reader_test()
     await driver_tests()
     await gap_tests()

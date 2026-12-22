@@ -1,10 +1,10 @@
-# Approved inverters for port 8899 and dashboard access (template).
-# Copy to data/allowed_serials.txt (ignored by git) and enter real serial numbers and PIN hashes.
+# Approved inverters for port 8899 and dashboard access (format example).
+# The list lives in data/allowed_serials.txt (ignored by git). Manage it in the project folder with:
+#   docker compose run --rm --no-deps rct-logger python -m rct_access add SERIALNUMBER "comment"
+#   (asks for the PIN without showing it; also: remove SERIALNUMBER, list)
 # The logger rereads the file on every new connection or login, no restart needed.
 #
 # Format per line:  SERIALNUMBER  PIN-HASH  # comment
-#   Create the PIN hash (in the project folder, after "docker compose build"):
-#     docker compose run --rm --no-deps rct-logger python -c "from rct_inverter import hash_pin; print(hash_pin('SERIALNUMBER', 'PIN'))"
 #   The PIN itself never goes into this file. PIN: 6–64 characters, no spaces and no #.
 #   Without a PIN hash: the inverter may send data, but nobody can log in to the dashboard.
 #   New PIN hash = all existing logins for this inverter become invalid.
