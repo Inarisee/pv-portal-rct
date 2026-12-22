@@ -244,12 +244,12 @@ This project was developed with AI coding agents (Claude Code): design, code, do
 
 ## Thanks
 
-Others reverse-engineered and documented the RCT protocol first, above all [python-rctclient](https://github.com/svalouch/python-rctclient) and [rctmon](https://github.com/svalouch/rctmon). More projects and how they poll the inverter: [docs/polling.md](docs/polling.md#other-projects).
+Others documented the RCT protocol first, above all [python-rctclient](https://github.com/svalouch/python-rctclient) and [rctmon](https://github.com/svalouch/rctmon). More projects and how they poll the inverter: [docs/polling.md](docs/polling.md#other-projects).
 
 ## Disclaimer
 
 - **No warranty.** This software is provided "as is", without warranty of any kind (see [LICENSE](LICENSE)). Use at your own risk.
-- **No guarantee of correct communication with the inverter.** The part of the protocol the portal uses was reconstructed by reverse engineering: by observing the network traffic between the inverter and the official portal, and from publicly available protocol descriptions such as [python-rctclient](https://python-rctclient.readthedocs.io/). Parts of it are not understood. Firmware updates may change the behaviour at any time, and values may be missing, delayed or wrong.
+- **No guarantee of correct communication with the inverter.** The protocol is not officially documented. This project relies on publicly available protocol descriptions such as [python-rctclient](https://python-rctclient.readthedocs.io/). Parts of it are not understood. Firmware updates may change the behaviour at any time, and values may be missing, delayed or wrong.
 - **Read only.** The logger only reads values and never changes inverter settings. Still, no liability is accepted for damage to the inverter, the battery or other devices, for lost data, or for lost warranty claims against the manufacturer.
 - **Trusted networks only.** The software is not designed or hardened for exposure to the internet or untrusted networks; doing so is at your own risk.
 - **Not a replacement for the official tools** when it comes to safety, faults or warranty matters: use the RCT Power app and your installer for those.
