@@ -76,8 +76,10 @@ def run(browser, lang):
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
+        # Linux (e.g. Ubuntu 24.04 in CI) often allows no Chrome sandbox; not needed for the local test page
+        sandbox = ["--no-sandbox"] if sys.platform.startswith("linux") else []
         process = subprocess.Popen([browser, "--headless", "--disable-gpu", "--no-first-run", "--remote-debugging-port=0",
-                                    f"--user-data-dir={profile}", f"http://127.0.0.1:{server.server_port}/?lang={lang}"],
+                                    *sandbox, f"--user-data-dir={profile}", f"http://127.0.0.1:{server.server_port}/?lang={lang}"],
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         done.wait(TIMEOUT)
         process.terminate()

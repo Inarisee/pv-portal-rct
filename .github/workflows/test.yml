@@ -1,0 +1,68 @@
+# Tests on every push and pull request: end-to-end test of the logger with a simulated inverter,
+# browser test of the dashboard (English and German) in headless Chrome, and a build of the Docker image.
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"  # as in the Dockerfile; standard library only, nothing to install
+
+      - name: End-to-end test (logger, simulated inverter)
+        run: python tests/e2e_test.py
+
+      - name: Browser test (dashboard, English and German)
+        run: python tests/web_test.py  # Chrome is preinstalled on the GitHub Ubuntu runners
+
+      - name: Keep the test log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-work
+          path: tests/.work/
+          retention-days: 7
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the image
+        run: docker compose build
+
+      - name: PIN hash command from the README
+        run: |
+          mkdir data  # owned by the runner user, like data/ of a normal host user
+          docker compose run --rm --no-deps rct-logger python -c "from rct_inverter import hash_pin; print(hash_pin('SERIALNUMBER', 'PIN'))" | tee hash.txt
+          grep -Eq '^pbkdf2_sha256\$[0-9]+\$[0-9a-f]{64}$' hash.txt
+
+      - name: Container starts, answers /health and writes to data/
+        run: |
+          docker compose up -d
+          for i in $(seq 30); do curl -fsS http://127.0.0.1:8087/health && break; sleep 2; done
+          curl -fsS http://127.0.0.1:8087/health | grep '^ok '
+          ls -l data
+          test -s data/rct.sqlite
+
+      - name: Container log
+        if: always()
+        run: docker compose logs; docker compose down

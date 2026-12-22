@@ -70,7 +70,7 @@ Then open `http://<host>:8087/`. Each step is explained under [Installation with
 - **No gaps:** if a period is missing, the logger fetches it from the inverter's own memory (5-minute history up to 4 weeks back, full energy archive).
 - **Gentle:** as few requests as possible, because the inverter drops data under load.
 - **Multiple systems:** one container for several inverters; each user logs in with serial number and PIN and only sees their own system.
-- **Secure by default:** only approved inverters are accepted, PINs are stored only as hashes, rate limiting against guessing, security log. The container runs without root, with a read-only filesystem and no capabilities.
+- **Secure by default:** only approved inverters are accepted, PINs are stored only as hashes, rate limiting against guessing, security log. The container runs with a read-only filesystem, no privilege escalation and no capabilities except the one it needs to write to `data/`.
 - **Low maintenance:** daily database backup, automatic restart on new code or a hang, no extra packages (Python standard library only), no external libraries in the browser.
 
 ## Supported devices
